@@ -4,7 +4,7 @@
  * DEV_LOGIN_EMAIL:  로컬 개발 전용. 비워 두면 개발용 로그인 버튼이 뜨지 않는다.
  */
 window.AI_OFFICE_CONFIG = {
-  GOOGLE_CLIENT_ID: "",
+  GOOGLE_CLIENT_ID: "184642038306-fkag2mfufj0f9hl4ht3k0c50bsohfg9m.apps.googleusercontent.com",
   RELAY_BASE_URL: "",
   DEV_LOGIN_EMAIL: "",
 };
