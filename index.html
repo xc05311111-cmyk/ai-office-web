@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icon-192.png" />
 <link rel="icon" type="image/png" href="icon-192.png" />
 <title>AI 비서실 · 카톡형 3자 회의</title>
-<link rel="stylesheet" href="styles.css?v=20261213-7" />
+<link rel="stylesheet" href="styles.css?v=20261214-1" />
 </head>
 <body>
 
@@ -164,6 +164,21 @@
 
   <div id="room-feed" class="room-feed" aria-live="polite"></div>
 
+  <!-- 수동 답변 붙여넣기 모달 -->
+  <div id="reply-modal" class="reply-modal" hidden>
+    <div class="reply-sheet">
+      <div class="reply-sheet-head">
+        <span id="reply-modal-title" class="reply-sheet-title">답변 붙여넣기</span>
+        <button id="reply-modal-close" type="button" class="reply-sheet-close" aria-label="닫기">×</button>
+      </div>
+      <textarea id="reply-modal-text" class="reply-sheet-text" rows="6" placeholder="ChatGPT(닷츠) 또는 뮤즈 앱에서 복사한 답변을 여기에 붙여넣으세요."></textarea>
+      <div class="reply-sheet-actions">
+        <button id="reply-modal-cancel" type="button" class="reply-btn ghost">취소</button>
+        <button id="reply-modal-submit" type="button" class="reply-btn primary">답변 등록</button>
+      </div>
+    </div>
+  </div>
+
   <div class="room-composer-wrap">
     <div id="room-attach-preview" class="room-attach-preview" hidden></div>
     <div class="room-composer">
@@ -175,7 +190,7 @@
   </div>
 </section>
 
-<script src="config.js?v=20261213-7"></script>
-<script src="app.js?v=20261213-8"></script>
+<script src="config.js?v=20261214-1"></script>
+<script src="app.js?v=20261214-1"></script>
 </body>
 </html>

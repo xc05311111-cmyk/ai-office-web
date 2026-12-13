@@ -642,3 +642,95 @@ textarea { font: inherit; }
   font-size: 12px;
   margin-bottom: 4px;
 }
+
+/* 수동 복붙 액션 & 모달 */
+.manual-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+.manual-btn {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.88);
+  color: #1f2937;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+.manual-btn.accent {
+  background: #fee500;
+  color: #191919;
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+.reply-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+}
+.reply-modal[hidden] { display: none; }
+.reply-sheet {
+  width: 100%;
+  max-width: 480px;
+  background: #ffffff;
+  border-radius: 18px;
+  padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.18);
+}
+.reply-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.reply-sheet-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #191919;
+}
+.reply-sheet-close {
+  font-size: 22px;
+  line-height: 1;
+  color: #6b7280;
+  padding: 2px 6px;
+}
+.reply-sheet-text {
+  width: 100%;
+  min-height: 130px;
+  border: 1px solid #d1d5db;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+  font-family: inherit;
+}
+.reply-sheet-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.reply-btn {
+  padding: 9px 16px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.reply-btn.ghost {
+  background: #f3f4f6;
+  color: #374151;
+}
+.reply-btn.primary {
+  background: #fee500;
+  color: #191919;
+}

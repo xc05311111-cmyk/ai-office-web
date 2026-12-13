@@ -489,7 +489,66 @@
     } catch (e) { /* ignore */ }
   }
 
-  function typingBubble(personKey) {
+  function buildCopyPrompt(personKey, item, threadItems) {
+    const roleDesc = {
+      muse: "뮤즈(메타 뮤즈 · 기획/콘셉트/아이디어 담당)",
+      dot: "닷츠(ChatGPT Dot · 실행/수치/데이터 검증 담당)",
+      pickle: "피클(타로 · 일정/체크리스트/총괄 비서)",
+    };
+    const lines = [];
+    const topic = threadTopic(threadItems || [item]);
+    lines.push(`[안건] ${topic}`);
+    const prior = (threadItems || []).filter((x) => x.reply);
+    if (prior.length) {
+      lines.push("\n[지금까지 나온 의견]");
+      for (const p of prior) {
+        const who = SHORT[personOf(p.source)] || "AI";
+        lines.push(`- ${who}: ${p.reply}`);
+      }
+    }
+    lines.push(`\n[요청] 당신은 ${roleDesc[personKey] || "AI 비서"}입니다. 위 내용에 이어서 핵심만 간결하게 답변해 주세요.`);
+    return lines.join("\n");
+  }
+
+  async function copyToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (e) { /* fallback */ }
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  let modalTargetItem = null;
+  function openReplyModal(personKey, item) {
+    modalTargetItem = item;
+    const modal = $("reply-modal");
+    const title = $("reply-modal-title");
+    const ta = $("reply-modal-text");
+    if (!modal || !ta) return;
+    const whoName = (PEOPLE[personKey] && PEOPLE[personKey].name) || "AI";
+    if (title) title.textContent = `${whoName} 답변 붙여넣기`;
+    ta.value = "";
+    modal.hidden = false;
+    setTimeout(() => ta.focus(), 50);
+  }
+
+  function closeReplyModal() {
+    modalTargetItem = null;
+    if ($("reply-modal")) $("reply-modal").hidden = true;
+  }
+
+  function typingBubble(personKey, item, threadItems) {
     const person = PEOPLE[personKey] || PEOPLE.muse;
     const row = el("div", "msg left typing-row");
     const av = el("div", "avatar");
@@ -505,8 +564,26 @@
     const b = el("div", `bubble ${personKey} typing-bubble`);
     b.innerHTML = '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>';
     wrap.appendChild(b);
-    wrap.appendChild(el("span", "msg-time typing-text", "입력 중..."));
+    wrap.appendChild(el("span", "msg-time typing-text", "대기 중..."));
     body.appendChild(wrap);
+
+    if (item && item.id) {
+      const actions = el("div", "manual-actions");
+      const copyBtn = el("button", "manual-btn", "📋 질문 복사");
+      copyBtn.type = "button";
+      copyBtn.addEventListener("click", async () => {
+        const ok = await copyToClipboard(buildCopyPrompt(personKey, item, threadItems));
+        copyBtn.textContent = ok ? "✅ 복사됨!" : "복사 실패";
+        setTimeout(() => { copyBtn.textContent = "📋 질문 복사"; }, 1600);
+      });
+      const pasteBtn = el("button", "manual-btn accent", "✏️ 답변 넣기");
+      pasteBtn.type = "button";
+      pasteBtn.addEventListener("click", () => openReplyModal(personKey, item));
+      actions.appendChild(copyBtn);
+      actions.appendChild(pasteBtn);
+      body.appendChild(actions);
+    }
+
     row.appendChild(body);
     return row;
   }
@@ -585,7 +662,7 @@
           block.appendChild(bubble(personOf(it.source), it.reply, fmtTime(it.replied_at)));
           ackIds.add(it.id);
         } else {
-          block.appendChild(typingBubble(personOf(it.source)));
+          block.appendChild(typingBubble(personOf(it.source), it, items));
         }
       } else {
         for (const it of items) {
@@ -600,7 +677,7 @@
             block.appendChild(bubble(who, it.reply, fmtTime(it.replied_at)));
             ackIds.add(it.id);
           } else {
-            block.appendChild(typingBubble(who));
+            block.appendChild(typingBubble(who, it, items));
           }
         }
       }
@@ -854,6 +931,35 @@
       }
     });
     roomSend.addEventListener("click", sendFromRoom);
+
+    if ($("reply-modal-close")) $("reply-modal-close").addEventListener("click", closeReplyModal);
+    if ($("reply-modal-cancel")) $("reply-modal-cancel").addEventListener("click", closeReplyModal);
+    if ($("reply-modal")) {
+      $("reply-modal").addEventListener("click", (e) => {
+        if (e.target === $("reply-modal")) closeReplyModal();
+      });
+    }
+    if ($("reply-modal-submit")) {
+      $("reply-modal-submit").addEventListener("click", async () => {
+        if (!modalTargetItem || !state.token) return;
+        const text = ($("reply-modal-text").value || "").trim();
+        if (!text) { $("reply-modal-text").focus(); return; }
+        const btn = $("reply-modal-submit");
+        btn.disabled = true;
+        try {
+          await api("/api/muse-chat/reply", {
+            method: "POST",
+            body: { id: modalTargetItem.id, reply: text },
+          });
+          closeReplyModal();
+          await refresh();
+        } catch (err) {
+          alert(err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && state.token) refresh().catch(() => {});
