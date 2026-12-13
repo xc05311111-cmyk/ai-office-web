@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icon-192.png" />
 <link rel="icon" type="image/png" href="icon-192.png" />
 <title>AI 비서실 · 피클 + 메타 뮤즈 + 챗GPT Dot</title>
-<link rel="stylesheet" href="styles.css?v=20261213-5" />
+<link rel="stylesheet" href="styles.css?v=20261213-6" />
 </head>
 <body>
 
@@ -95,10 +95,19 @@
       <button id="restore" class="ghost" hidden>되돌리기</button>
     </div>
     <div id="room-feed" class="room-feed" aria-live="polite"></div>
+    <div class="room-composer-wrap">
+      <div id="room-attach-preview" class="room-attach-preview" hidden></div>
+      <div class="room-composer">
+        <textarea id="room-input" rows="1" placeholder="메시지 입력" enterkeyhint="send"></textarea>
+        <input id="room-file" type="file" accept="image/*,.pdf,.txt,.csv,.md,.doc,.docx,.xls,.xlsx,.hwp,.hwpx" multiple hidden />
+        <button id="room-plus" type="button" class="room-plus-btn" aria-label="사진 및 파일 첨부">＋</button>
+        <button id="room-send" type="button" class="room-send-btn" aria-label="전송">↑</button>
+      </div>
+    </div>
   </main>
 </section>
 
-<script src="config.js?v=20261213-5"></script>
-<script src="app.js?v=20261213-5"></script>
+<script src="config.js?v=20261213-6"></script>
+<script src="app.js?v=20261213-6"></script>
 </body>
 </html>

@@ -403,6 +403,28 @@
     return row;
   }
 
+  function readLocalAttach(msgText) {
+    try {
+      const map = JSON.parse(localStorage.getItem("ai_office_attach_map") || "{}");
+      return map[msgText] || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveLocalAttach(msgText, items) {
+    if (!items || !items.length) return;
+    try {
+      const map = JSON.parse(localStorage.getItem("ai_office_attach_map") || "{}");
+      map[msgText] = items.slice(0, 4);
+      const keys = Object.keys(map);
+      if (keys.length > 20) delete map[keys[0]];
+      localStorage.setItem("ai_office_attach_map", JSON.stringify(map));
+    } catch (e) {
+      /* quota exceeded ignore */
+    }
+  }
+
   function bubble(personKey, text, timeStr, waiting) {
     const person = PEOPLE[personKey] || PEOPLE.muse;
     const isMe = person.side === "right";
@@ -424,7 +446,23 @@
       body.appendChild(el("div", "name", person.name));
     }
     const wrap = el("div", "bubble-wrap");
-    wrap.appendChild(el("div", `bubble ${waiting ? "waiting" : personKey}`, text));
+    const bEl = el("div", `bubble ${waiting ? "waiting" : personKey}`);
+    const localAtt = isMe ? readLocalAttach(text) : null;
+    if (localAtt && localAtt.length) {
+      for (const att of localAtt) {
+        if (att.dataUrl) {
+          const im = document.createElement("img");
+          im.src = att.dataUrl;
+          im.alt = att.name || "첨부 이미지";
+          im.className = "bubble-img";
+          bEl.appendChild(im);
+        } else if (att.name) {
+          bEl.appendChild(el("div", "bubble-file", `📎 ${att.name}`));
+        }
+      }
+    }
+    bEl.appendChild(document.createTextNode(text));
+    wrap.appendChild(bEl);
     if (timeStr) {
       wrap.appendChild(el("span", "msg-time", timeStr));
     }
@@ -769,6 +807,139 @@
         updateAutoBtn();
         if (state.autoReply) checkAutoReply();
       });
+    }
+
+    /* ---------- 채팅방 하단 카톡 입력창 & 플러스(+) 첨부 ---------- */
+    let roomFiles = [];
+    const roomInput = $("room-input");
+    const roomFile = $("room-file");
+    const roomPlus = $("room-plus");
+    const roomSend = $("room-send");
+    const roomPreview = $("room-attach-preview");
+
+    function renderRoomAttach() {
+      if (!roomPreview) return;
+      roomPreview.innerHTML = "";
+      if (!roomFiles.length) {
+        roomPreview.hidden = true;
+        return;
+      }
+      roomPreview.hidden = false;
+      roomFiles.forEach((f, idx) => {
+        const chip = el("div", "attach-chip");
+        if (f.dataUrl) {
+          const im = document.createElement("img");
+          im.src = f.dataUrl;
+          im.alt = f.name;
+          chip.appendChild(im);
+        }
+        chip.appendChild(el("span", "", f.name));
+        const rm = el("button", "", "×");
+        rm.type = "button";
+        rm.addEventListener("click", () => {
+          roomFiles.splice(idx, 1);
+          renderRoomAttach();
+        });
+        chip.appendChild(rm);
+        roomPreview.appendChild(chip);
+      });
+    }
+
+    function readThumb(file) {
+      return new Promise((resolve) => {
+        if (!file.type || !file.type.startsWith("image/")) {
+          resolve({ name: file.name, dataUrl: null });
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const max = 420;
+            let w = img.width;
+            let h = img.height;
+            if (w > max || h > max) {
+              if (w > h) { h = Math.round((h * max) / w); w = max; }
+              else { w = Math.round((w * max) / h); h = max; }
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+            resolve({ name: file.name, dataUrl: canvas.toDataURL("image/jpeg", 0.78) });
+          };
+          img.onerror = () => resolve({ name: file.name, dataUrl: null });
+          img.src = reader.result;
+        };
+        reader.onerror = () => resolve({ name: file.name, dataUrl: null });
+        reader.readAsDataURL(file);
+      });
+    }
+
+    if (roomPlus && roomFile) {
+      roomPlus.addEventListener("click", () => {
+        roomFile.value = "";
+        roomFile.click();
+      });
+      roomFile.addEventListener("change", async () => {
+        const picked = Array.from(roomFile.files || []).slice(0, 4);
+        for (const f of picked) {
+          const item = await readThumb(f);
+          roomFiles.push(item);
+        }
+        renderRoomAttach();
+      });
+    }
+
+    async function sendFromRoom() {
+      if (!state.token || state.sending || !roomInput) return;
+      const rawText = roomInput.value.trim();
+      if (!rawText && !roomFiles.length) {
+        roomInput.focus();
+        return;
+      }
+      const tags = roomFiles.map((f) => `[${f.dataUrl ? "사진" : "파일"}: ${f.name}]`).join(" ");
+      const fullMsg = [rawText, tags].filter(Boolean).join("\n");
+      const savedAtt = roomFiles.slice();
+
+      roomSend.disabled = true;
+      state.sending = true;
+      try {
+        saveLocalAttach(fullMsg, savedAtt);
+        const payload = {
+          message: fullMsg,
+          meeting_turns: state.mode === "meeting" ? state.turns : 6,
+        };
+        await api("/api/muse-chat/send", { method: "POST", body: payload });
+        roomInput.value = "";
+        roomInput.style.height = "auto";
+        roomFiles = [];
+        renderRoomAttach();
+        await refresh();
+        const roomEl = $("room-feed");
+        if (roomEl) roomEl.scrollTop = roomEl.scrollHeight;
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        state.sending = false;
+        roomSend.disabled = false;
+      }
+    }
+
+    if (roomInput) {
+      roomInput.addEventListener("input", () => {
+        roomInput.style.height = "auto";
+        roomInput.style.height = Math.min(roomInput.scrollHeight, 100) + "px";
+      });
+      roomInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          sendFromRoom();
+        }
+      });
+    }
+    if (roomSend) {
+      roomSend.addEventListener("click", sendFromRoom);
     }
 
     document.addEventListener("visibilitychange", () => {
