@@ -65,17 +65,20 @@ textarea { font: inherit; }
   min-height: 100vh;
   background: var(--bg);
 }
-.topbar {
+.app-head {
   position: sticky;
   top: 0;
   z-index: 10;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+.topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 12px 14px calc(12px - 2px);
+  padding: 12px 14px;
   background: var(--card);
-  border-bottom: 1px solid var(--line);
 }
 .topbar-title { font-weight: 700; font-size: 15px; letter-spacing: -0.2px; }
 .topbar-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -88,14 +91,10 @@ textarea { font: inherit; }
   white-space: nowrap;
 }
 .tabs {
-  position: sticky;
-  top: 49px;
-  z-index: 9;
   display: flex;
   gap: 6px;
   padding: 8px 12px;
   background: var(--card);
-  border-bottom: 1px solid var(--line);
 }
 .tab {
   flex: 1;

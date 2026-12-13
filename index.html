@@ -26,18 +26,20 @@
 
 <!-- 본문 -->
 <section id="main-screen" class="screen main-screen" hidden>
-  <header class="topbar">
-    <div class="topbar-title">🏢 AI 비서실</div>
-    <div class="topbar-right">
-      <span id="who" class="who"></span>
-      <button id="logout" class="ghost tiny">로그아웃</button>
-    </div>
-  </header>
+  <div class="app-head">
+    <header class="topbar">
+      <div class="topbar-title">🏢 AI 비서실</div>
+      <div class="topbar-right">
+        <span id="who" class="who"></span>
+        <button id="logout" class="ghost tiny">로그아웃</button>
+      </div>
+    </header>
 
-  <nav class="tabs" role="tablist">
-    <button class="tab active" data-tab="office" role="tab">비서실 지시</button>
-    <button class="tab" data-tab="room" role="tab">에이전트 채팅방</button>
-  </nav>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="office" role="tab">비서실 지시</button>
+      <button class="tab" data-tab="room" role="tab">에이전트 채팅방</button>
+    </nav>
+  </div>
 
   <!-- 탭1: 비서실 지시 -->
   <main id="tab-office" class="panel">
