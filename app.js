@@ -50,12 +50,12 @@
   /* ------------------------------------------------------------ 세션/요청 */
   function readSession() {
     try {
-      const raw = sessionStorage.getItem(SK.session);
+      const raw = localStorage.getItem(SK.session);
       if (!raw) return null;
       const data = JSON.parse(raw);
       if (!data.token || !data.expires_at) return null;
       if (data.expires_at * 1000 - 60000 < Date.now()) {
-        sessionStorage.removeItem(SK.session);
+        localStorage.removeItem(SK.session);
         return null;
       }
       return data;
@@ -65,13 +65,13 @@
   }
 
   function saveSession(token, email, expiresAt) {
-    sessionStorage.setItem(SK.session, JSON.stringify({ token, email, expires_at: expiresAt }));
+    localStorage.setItem(SK.session, JSON.stringify({ token, email, expires_at: expiresAt }));
     state.token = token;
     state.email = email;
   }
 
   function clearSession() {
-    sessionStorage.removeItem(SK.session);
+    localStorage.removeItem(SK.session);
     state.token = null;
     state.email = null;
     state.feed = [];
@@ -173,7 +173,7 @@
       window.google.accounts.id.initialize({
         client_id: cfg.GOOGLE_CLIENT_ID,
         callback: onGoogleCredential,
-        auto_select: false,
+        auto_select: true,
         ux_mode: "popup",
       });
       gisReady = true;
@@ -223,26 +223,29 @@
   }
 
   function logout() {
+    if (window.google && window.google.accounts && window.google.accounts.id) {
+      window.google.accounts.id.disableAutoSelect();
+    }
     clearSession();
     showLogin("");
   }
 
   /* ---------------------------------------------------------------- 설정 */
   function loadPrefs() {
-    const target = sessionStorage.getItem(SK.target);
+    const target = localStorage.getItem(SK.target);
     if (target && TARGET_LABEL[target]) state.target = target;
-    const mode = sessionStorage.getItem(SK.mode);
+    const mode = localStorage.getItem(SK.mode);
     if (mode === "meeting" || mode === "single") state.mode = mode;
-    const turns = Number(sessionStorage.getItem(SK.turns) || 6);
+    const turns = Number(localStorage.getItem(SK.turns) || 6);
     if ([3, 6, 9].includes(turns)) state.turns = turns;
-    state.compact = sessionStorage.getItem(SK.compact) === "1";
+    state.compact = localStorage.getItem(SK.compact) === "1";
   }
 
   function savePrefs() {
-    sessionStorage.setItem(SK.target, state.target);
-    sessionStorage.setItem(SK.mode, state.mode);
-    sessionStorage.setItem(SK.turns, String(state.turns));
-    sessionStorage.setItem(SK.compact, state.compact ? "1" : "0");
+    localStorage.setItem(SK.target, state.target);
+    localStorage.setItem(SK.mode, state.mode);
+    localStorage.setItem(SK.turns, String(state.turns));
+    localStorage.setItem(SK.compact, state.compact ? "1" : "0");
   }
 
   function applyPrefs() {
