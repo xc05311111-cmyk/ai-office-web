@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#191919" />
+<title>AI 비서실 · 피클 + 메타 뮤즈 + 챗GPT Dot</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<!-- 로그인 -->
+<section id="login-screen" class="screen login-screen">
+  <div class="login-card">
+    <div class="logo">🏢</div>
+    <h1 class="brand">AI 비서실</h1>
+    <p class="brand-sub">피클 · 메타 뮤즈 · 챗GPT Dot<br />3인 자동 회의 데스크</p>
+    <div id="google-button" class="google-slot"></div>
+    <div id="dev-login-wrap" class="dev-login" hidden>
+      <button id="dev-login" class="ghost wide">개발용 로그인</button>
+    </div>
+    <p id="login-note" class="note"></p>
+    <p class="note small">허용된 Google 계정만 로그인할 수 있습니다. 세션은 이 탭을 닫으면 사라집니다.</p>
+  </div>
+</section>
+
+<!-- 본문 -->
+<section id="main-screen" class="screen main-screen" hidden>
+  <header class="topbar">
+    <div class="topbar-title">🏢 AI 비서실</div>
+    <div class="topbar-right">
+      <span id="who" class="who"></span>
+      <button id="logout" class="ghost tiny">로그아웃</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="office" role="tab">비서실 지시</button>
+    <button class="tab" data-tab="room" role="tab">에이전트 채팅방</button>
+  </nav>
+
+  <!-- 탭1: 비서실 지시 -->
+  <main id="tab-office" class="panel">
+    <div class="composer">
+      <div class="target-row" id="target-row">
+        <button class="chip active" data-target="muse">🎭 메타 뮤즈</button>
+        <button class="chip" data-target="dot">💠 챗GPT Dot</button>
+        <button class="chip" data-target="pickle">🥒 피클</button>
+      </div>
+
+      <div class="mode-row">
+        <button class="mode active" data-mode="single">💬 1회 질문</button>
+        <button class="mode" data-mode="meeting">🤝 자동 회의</button>
+      </div>
+
+      <div class="pill-row" id="turn-pills" hidden>
+        <button class="pill" data-turns="3">3턴</button>
+        <button class="pill active" data-turns="6">6턴</button>
+        <button class="pill" data-turns="9">9턴</button>
+        <span class="pill-note">기본 6턴 · 최대 12턴</span>
+      </div>
+
+      <textarea id="message" rows="3" placeholder="메타 뮤즈에게 한 번 물어보세요"></textarea>
+
+      <div class="send-row">
+        <span class="hint" id="send-hint">한 번 묻고 한 번 답합니다.</span>
+        <button id="send" class="primary">보내기</button>
+      </div>
+    </div>
+
+    <div class="list-head">
+      <span>내 지시</span>
+      <span id="office-sync" class="hint">25초마다 확인</span>
+    </div>
+    <div id="office-list" class="thread-list"></div>
+  </main>
+
+  <!-- 탭2: 에이전트 채팅방 -->
+  <main id="tab-room" class="panel" hidden>
+    <div class="room-tools">
+      <span id="room-status" class="hint">28초마다 동기화</span>
+      <span class="spacer"></span>
+      <button id="compact" class="ghost">정리</button>
+      <button id="restore" class="ghost" hidden>되돌리기</button>
+    </div>
+    <div id="room-feed" class="room-feed" aria-live="polite"></div>
+  </main>
+</section>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
