@@ -18,7 +18,7 @@
 <!-- 로그인 -->
 <section id="login-screen" class="screen login-screen">
   <div class="login-card">
-    <div class="logo">🏢</div>
+    <img src="hero.jpg" alt="뮤즈 · dots · 피클 회의실" class="login-hero" />
     <h1 class="brand">AI 비서실</h1>
     <p class="brand-sub">피클 · 메타 뮤즈 · 챗GPT Dot<br />3인 자동 회의 데스크</p>
     <div id="google-button" class="google-slot"></div>
@@ -32,6 +32,9 @@
 
 <!-- 본문 -->
 <section id="main-screen" class="screen main-screen" hidden>
+  <div class="hero-banner">
+    <img src="hero.jpg" alt="뮤즈 · dots · 피클 회의실" />
+  </div>
   <div class="app-head">
     <header class="topbar">
       <div class="topbar-title">🏢 AI 비서실</div>
@@ -86,7 +89,7 @@
   <!-- 탭2: 에이전트 채팅방 -->
   <main id="tab-room" class="panel" hidden>
     <div class="room-tools">
-      <span id="room-status" class="hint">28초마다 동기화</span>
+      <button id="toggle-auto" class="ghost tiny active">⚡ 빠른 대답: 켜짐</button>
       <span class="spacer"></span>
       <button id="compact" class="ghost">정리</button>
       <button id="restore" class="ghost" hidden>되돌리기</button>

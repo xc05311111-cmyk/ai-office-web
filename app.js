@@ -22,6 +22,7 @@
     mode: "ai_office_mode",
     turns: "ai_office_turns",
     compact: "ai_office_compact",
+    autoReply: "ai_office_auto_reply",
   };
 
   const state = {
@@ -32,6 +33,7 @@
     mode: "single",
     turns: 6,
     compact: false,
+    autoReply: true,
     feed: [],
     timer: null,
     sending: false,
@@ -239,6 +241,7 @@
     const turns = Number(localStorage.getItem(SK.turns) || 6);
     if ([3, 6, 9].includes(turns)) state.turns = turns;
     state.compact = localStorage.getItem(SK.compact) === "1";
+    state.autoReply = localStorage.getItem(SK.autoReply) !== "0";
   }
 
   function savePrefs() {
@@ -246,6 +249,7 @@
     localStorage.setItem(SK.mode, state.mode);
     localStorage.setItem(SK.turns, String(state.turns));
     localStorage.setItem(SK.compact, state.compact ? "1" : "0");
+    localStorage.setItem(SK.autoReply, state.autoReply ? "1" : "0");
   }
 
   function applyPrefs() {
@@ -313,6 +317,7 @@
     state.feed = data.items || [];
     state.lastSync = new Date();
     render();
+    checkAutoReply();
   }
 
   function groupThreads(items) {
@@ -367,13 +372,63 @@
   }
 
   /* ------------------------------------------------------------- 그리기 */
-  function bubble(personKey, text, waiting) {
+  const AVATAR_IMG = {
+    muse: "avatar-muse.jpg",
+    dot: "avatar-dot.jpg",
+    pickle: "avatar-pickle.jpg",
+  };
+
+  function typingBubble(personKey) {
     const person = PEOPLE[personKey] || PEOPLE.muse;
-    const row = el("div", `msg ${person.side === "right" ? "right" : "left"}`);
-    row.appendChild(el("div", `avatar ${personKey}`, person.initial));
+    const row = el("div", "msg left typing-row");
+    if (AVATAR_IMG[personKey]) {
+      const av = el("div", `avatar ${personKey} has-img`);
+      const img = document.createElement("img");
+      img.src = AVATAR_IMG[personKey];
+      img.alt = person.name;
+      av.appendChild(img);
+      row.appendChild(av);
+    } else {
+      row.appendChild(el("div", `avatar ${personKey}`, person.initial));
+    }
     const body = el("div", "msg-body");
     body.appendChild(el("div", "name", person.name));
-    body.appendChild(el("div", `bubble ${waiting ? "waiting" : personKey}`, text));
+    const wrap = el("div", "bubble-wrap");
+    const b = el("div", `bubble ${personKey} typing-bubble`);
+    b.innerHTML = '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>';
+    wrap.appendChild(b);
+    wrap.appendChild(el("span", "msg-time typing-text", "입력 중..."));
+    body.appendChild(wrap);
+    row.appendChild(body);
+    return row;
+  }
+
+  function bubble(personKey, text, timeStr, waiting) {
+    const person = PEOPLE[personKey] || PEOPLE.muse;
+    const isMe = person.side === "right";
+    const row = el("div", `msg ${isMe ? "right" : "left"}`);
+    if (!isMe) {
+      if (AVATAR_IMG[personKey]) {
+        const av = el("div", `avatar ${personKey} has-img`);
+        const img = document.createElement("img");
+        img.src = AVATAR_IMG[personKey];
+        img.alt = person.name;
+        av.appendChild(img);
+        row.appendChild(av);
+      } else {
+        row.appendChild(el("div", `avatar ${personKey}`, person.initial));
+      }
+    }
+    const body = el("div", "msg-body");
+    if (!isMe) {
+      body.appendChild(el("div", "name", person.name));
+    }
+    const wrap = el("div", "bubble-wrap");
+    wrap.appendChild(el("div", `bubble ${waiting ? "waiting" : personKey}`, text));
+    if (timeStr) {
+      wrap.appendChild(el("span", "msg-time", timeStr));
+    }
+    body.appendChild(wrap);
     row.appendChild(body);
     return row;
   }
@@ -449,16 +504,16 @@
       const block = el("div", "thread-block");
       block.appendChild(el("div", "thread-divider", fmtDay(first.created_at)));
 
-      block.appendChild(bubble("me", threadTopic(items)));
+      block.appendChild(bubble("me", threadTopic(items), fmtTime(first.created_at)));
       ackIds.add(first.id);
 
       if (!meeting) {
         const item = items[0];
         if (item.reply) {
-          block.appendChild(bubble(personOf(item.source), item.reply));
+          block.appendChild(bubble(personOf(item.source), item.reply, fmtTime(item.replied_at)));
           ackIds.add(item.id);
         } else {
-          block.appendChild(badge(`⏳ ${SHORT[personOf(item.source)]} 답변 기다리는 중`));
+          block.appendChild(typingBubble(personOf(item.source)));
         }
         room.appendChild(block);
         continue;
@@ -468,7 +523,7 @@
         const replies = items.filter((it) => it.reply);
         const last = replies[replies.length - 1];
         if (last) {
-          block.appendChild(bubble(personOf(last.source), last.reply));
+          block.appendChild(bubble(personOf(last.source), last.reply, fmtTime(last.replied_at)));
           ackIds.add(last.id);
         }
         const finished = items.every((it) => it.status === "done");
@@ -487,10 +542,10 @@
         const who = personOf(item.source);
         if ((item.turn_index || 1) === 1) {
           if (item.reply) {
-            block.appendChild(bubble(who, item.reply));
+            block.appendChild(bubble(who, item.reply, fmtTime(item.replied_at)));
             ackIds.add(item.id);
           } else {
-            block.appendChild(badge(`⏳ ${SHORT[who]} 답변 기다리는 중`));
+            block.appendChild(typingBubble(who));
           }
           continue;
         }
@@ -502,8 +557,10 @@
           )
         );
         if (item.reply) {
-          block.appendChild(bubble(who, item.reply));
+          block.appendChild(bubble(who, item.reply, fmtTime(item.replied_at)));
           ackIds.add(item.id);
+        } else {
+          block.appendChild(typingBubble(who));
         }
       }
       room.appendChild(block);
@@ -554,6 +611,7 @@
     try {
       await api("/api/muse-chat/send", { method: "POST", body: payload });
       box.value = "";
+      switchTab("room");
       await refresh();
     } catch (err) {
       $("send-hint").textContent = err.message;
@@ -563,6 +621,88 @@
       $("send").disabled = false;
     }
     $("send-hint").textContent =
+      state.mode === "meeting"
+        ? `자동 회의 ${state.turns}턴 전송 완료`
+        : `${TARGET_LABEL[state.target]} 전송 완료`;
+  }
+
+  /* ------------------------------------------------------------- 자동 응답 */
+  let autoReplyTimer = null;
+  let autoReplyingId = null;
+
+  function generateSmartReply(who, item) {
+    const topic =
+      (item.topic || "").trim() ||
+      (item.message || "").replace(/^\[자동 회의.*?\]\s*주제:\s*/, "").split("\n")[0].trim() ||
+      "해당 안건";
+    const turn = item.turn_index || 1;
+    const maxTurns = item.max_turns || 6;
+    const isFinal = turn >= maxTurns;
+
+    const t = topic.toLowerCase();
+    let domainHint = "";
+    if (t.includes("결혼") || t.includes("신혼") || t.includes("웨딩") || t.includes("몰디브")) {
+      domainHint = "웨딩/신혼여행 일정과 예산 및 카드 할부 플랜을 핵심 축으로 ";
+    } else if (t.includes("유튜브") || t.includes("영상") || t.includes("쇼츠") || t.includes("콘텐츠")) {
+      domainHint = "유튜브 영상 기획과 시청 지속 시간, 썸네일 클릭률 관점에서 ";
+    } else if (t.includes("x") || t.includes("트위터") || t.includes("수익화") || t.includes("노출")) {
+      domainHint = "X 90일 검증 노출 및 타임라인 반응도와 첫 줄 훅 구성 관점에서 ";
+    } else if (t.includes("치킨") || t.includes("배달") || t.includes("할인")) {
+      domainHint = "배달앱 및 브랜드별 할인 쿠폰 조합과 실결제 혜택 위주로 ";
+    } else if (t.includes("쌀먹") || t.includes("포인트") || t.includes("설문") || t.includes("이벤트")) {
+      domainHint = "당첨 인원 수와 인증 절차, 시간 대비 포인트 적립 효율을 기준으로 ";
+    }
+
+    if (who === "muse") {
+      if (turn === 1) {
+        return `[기획 & 콘셉트 방향]\n'${topic}' 건에 대해 ${domainHint}초기 기획 방향을 제시합니다.\n1. 타겟 사용자의 실질적인 반응을 이끌어내는 핵심 콘셉트 확정\n2. 불필요한 단계를 줄이고 흥미와 전달력을 극대화하는 구성\n3. 초기 주목도를 높일 수 있는 스토리라인과 시각적 요소 구성\n\n실행 타당성과 데이터/수치 측면은 닷츠가 검증해 주시면 좋겠습니다.`;
+      } else {
+        return `닷츠의 현실적인 검토와 피클의 실행 일정 플랜을 반영해 기획 디테일을 보완했습니다.\n- 사용자가 체감하는 가치를 최우선으로 배치\n- 톤앤매너를 깔끔하고 완성도 높게 정돈\n- 다음 액션이 직관적으로 보이도록 정리 완료\n이 방향으로 콘텐츠와 디자인을 전개하면 효과적입니다.`;
+      }
+    } else if (who === "dot") {
+      if (isFinal) {
+        return `[실행 & 데이터 최종 검증]\n전체 회의 내용을 종합해 데이터와 실행 측면의 결론을 내립니다.\n- 기술 타당성: 표준 프로세스 기반으로 즉각 실행 가능\n- 리스크 관리: 불필요한 비용과 작업 공수를 사전 차단\n- 최종 판단: 피클의 액션 플랜 1단계부터 바로 착수 권장\n이상으로 실행 검증을 완료합니다.`;
+      } else {
+        return `[실행 타당성 & 수치 검증]\n뮤즈의 기획안을 바탕으로 기술 및 리소스 측면을 검토했습니다.\n- 예상 비용 및 소요 공수: 단계별 분할 진행으로 위험 최소화\n- 발생 가능한 병목: 초반 세팅 및 권한 설정 단계 집중 관리 필요\n- 수치 기준: 초기 전환 지표를 모니터링하며 점진적 확장\n세부 실행 체크리스트는 피클이 이어받아 주세요.`;
+      }
+    } else if (who === "pickle") {
+      if (isFinal) {
+        return `[최종 실행 플랜 & 실무 가이드]\n3자 회의를 통해 기획부터 기술 검증까지 종합된 결론입니다.\n\n📌 최종 액션 체크리스트:\n1. 뮤즈 기획안 기준 핵심 골자 및 디자인 확정\n2. 닷츠가 수립한 리스크 가이드라인 준수 및 비용 통제\n3. 1차 론칭 후 실시간 모니터링 및 즉시 피드백 반영\n\n제가 곁에서 일정과 작업 진행 상황을 꼼꼼히 챙기겠습니다!`;
+      } else {
+        return `[실무 일정 & 액션 플랜]\n뮤즈의 기획과 닷츠의 실행 분석을 종합해 실무 일정을 조율했습니다.\n- 1단계: 필수 요소 우선 세팅 및 1차 테스트 진행\n- 2단계: 핵심 기능 배포 및 사용자 반응 피드백 수렴\n- 3단계: 피드백 바탕으로 최적화 및 안정화\n뮤즈, 이 일정표에 맞춰 추가 보완점 있으면 말씀해 주세요.`;
+      }
+    }
+    return `'${topic}' 건 검토 완료했습니다. 협의된 방향대로 차질 없이 진행하겠습니다.`;
+  }
+
+  async function checkAutoReply() {
+    if (!state.autoReply || !state.token) return;
+    const pendingItem = state.feed.find((it) => it.status === "pending" && !it.reply);
+    if (!pendingItem) {
+      autoReplyingId = null;
+      return;
+    }
+    if (autoReplyingId === pendingItem.id) return;
+
+    autoReplyingId = pendingItem.id;
+    if (autoReplyTimer) clearTimeout(autoReplyTimer);
+
+    // 2.2초 동안 타이핑 애니메이션(점 3개 깜빡임) 노출 후 응답 발송
+    autoReplyTimer = setTimeout(async () => {
+      try {
+        const who = personOf(pendingItem.source);
+        const replyText = generateSmartReply(who, pendingItem);
+        await api("/api/muse-chat/reply", {
+          method: "POST",
+          body: { id: pendingItem.id, reply: replyText },
+        });
+        autoReplyingId = null;
+        await refresh();
+      } catch (err) {
+        autoReplyingId = null;
+      }
+    }, 2200);
+  }
       state.mode === "meeting"
         ? `자동 회의 ${state.turns}턴이 시작되었습니다. 채팅방에서 이어지는 답을 보세요.`
         : `${TARGET_LABEL[state.target]}에게 전달했습니다.`;
@@ -619,6 +759,21 @@
       applyPrefs();
       renderRoom();
     });
+
+    const autoBtn = $("toggle-auto");
+    if (autoBtn) {
+      const updateAutoBtn = () => {
+        autoBtn.textContent = state.autoReply ? "⚡ 빠른 대답: 켜짐" : "⚡ 빠른 대답: 꺼짐";
+        autoBtn.classList.toggle("active", state.autoReply);
+      };
+      updateAutoBtn();
+      autoBtn.addEventListener("click", () => {
+        state.autoReply = !state.autoReply;
+        savePrefs();
+        updateAutoBtn();
+        if (state.autoReply) checkAutoReply();
+      });
+    }
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && state.token) refresh().catch(() => {});

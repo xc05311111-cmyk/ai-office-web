@@ -48,6 +48,26 @@ textarea { font: inherit; }
   text-align: center;
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
 }
+.login-hero {
+  width: 100%;
+  max-height: 170px;
+  object-fit: cover;
+  border-radius: 14px;
+  margin-bottom: 10px;
+}
+.hero-banner {
+  width: 100%;
+  background: #ffffff;
+  border-bottom: 1px solid var(--line);
+  line-height: 0;
+}
+.hero-banner img {
+  width: 100%;
+  max-height: 190px;
+  object-fit: cover;
+  object-position: center 42%;
+  display: block;
+}
 .logo { font-size: 38px; line-height: 1; }
 .brand { font-size: 22px; margin: 10px 0 4px; letter-spacing: -0.4px; }
 .brand-sub { margin: 0 0 22px; color: var(--muted); font-size: 13px; }
@@ -257,76 +277,162 @@ textarea { font: inherit; }
 .thread-wait { font-size: 12px; color: #9a6b00; }
 .empty { text-align: center; color: var(--muted); font-size: 12.5px; padding: 28px 8px; }
 
-/* ---------- 채팅방 ---------- */
+/* ---------- 채팅방 (카카오톡 UI) ---------- */
+#tab-room.panel {
+  background: #b2c7d9;
+  min-height: calc(100vh - 110px);
+}
 .room-tools {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 2px 10px;
+  padding: 2px 2px 12px;
+}
+.room-tools .ghost {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(0, 0, 0, 0.08);
+}
+.room-tools .ghost.active {
+  background: #fee500;
+  color: #191919;
+  font-weight: 700;
+  border-color: #e6cf00;
 }
 .spacer { flex: 1; }
 .room-feed { display: flex; flex-direction: column; gap: 14px; }
-.thread-block { display: flex; flex-direction: column; gap: 8px; }
+.thread-block { display: flex; flex-direction: column; gap: 9px; }
 .thread-divider {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: #9aa0a8;
+  align-self: center;
+  background: rgba(0, 0, 0, 0.14);
+  color: #ffffff;
   font-size: 11px;
-  margin: 6px 0 0;
+  font-weight: 500;
+  padding: 4px 12px;
+  border-radius: 999px;
+  margin: 6px 0 2px;
 }
-.thread-divider::before,
-.thread-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 
 .msg { display: flex; gap: 8px; align-items: flex-start; max-width: 100%; }
 .msg.right { flex-direction: row-reverse; }
 .avatar {
-  flex: 0 0 28px;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  border-radius: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
-  background: var(--badge);
+  font-size: 15px;
+  background: #ffffff;
+  overflow: hidden;
+  border: 1px solid rgba(0, 0, 0, 0.08);
   margin-top: 2px;
 }
-.avatar.me { background: var(--me); font-size: 11.5px; font-weight: 700; }
-.avatar.muse { background: var(--muse); }
-.avatar.dot { background: var(--dot); }
-.avatar.pickle { background: var(--pickle); }
-.msg-body { display: flex; flex-direction: column; gap: 3px; max-width: 78%; min-width: 0; }
-.msg.right .msg-body { align-items: flex-end; }
-.name { font-size: 11px; color: var(--muted); padding: 0 2px; }
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.avatar.me { display: none; }
+.msg-body { display: flex; flex-direction: column; gap: 4px; max-width: 82%; min-width: 0; }
+.msg.right .msg-body { align-items: flex-end; max-width: 78%; }
+.name { font-size: 12px; color: #2d3843; font-weight: 500; padding: 0 2px; }
+
+.bubble-wrap {
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  max-width: 100%;
+}
+.msg.right .bubble-wrap {
+  flex-direction: row-reverse;
+}
+.msg-time {
+  font-size: 10px;
+  color: #516274;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.2;
+  padding-bottom: 2px;
+}
 .bubble {
   border-radius: 14px;
   padding: 9px 12px;
-  font-size: 13.2px;
-  line-height: 1.55;
+  font-size: 13.5px;
+  line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
-  border: 1px solid transparent;
+  color: #191919;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06);
 }
-.bubble.me { background: var(--me); border-color: #f2da00; border-bottom-right-radius: 4px; }
-.bubble.muse { background: var(--muse); border-color: #dcd2f7; border-bottom-left-radius: 4px; }
-.bubble.dot { background: var(--dot); border-color: #cae5fb; border-bottom-left-radius: 4px; }
-.bubble.pickle { background: var(--pickle); border-color: #bceacf; border-bottom-left-radius: 4px; }
-.bubble.waiting { background: #fff; border: 1px dashed #d5d9de; color: var(--muted); font-size: 12.5px; }
+.bubble.me {
+  background: #fee500;
+  border-top-right-radius: 4px;
+}
+.bubble.muse,
+.bubble.dot,
+.bubble.pickle {
+  background: #ffffff;
+  border-top-left-radius: 4px;
+}
+.bubble.waiting {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px dashed rgba(0, 0, 0, 0.2);
+  color: #444;
+  font-size: 12.5px;
+}
 
 .relay-badge {
   align-self: center;
-  background: var(--badge);
-  color: #5c626b;
+  background: rgba(0, 0, 0, 0.14);
+  color: #ffffff;
   border-radius: 999px;
-  padding: 5px 11px;
-  font-size: 11.5px;
-  font-weight: 600;
+  padding: 5px 12px;
+  font-size: 11px;
+  font-weight: 500;
   max-width: 92%;
   text-align: center;
 }
-.relay-badge.done { background: #eef7f1; color: #2c6b4c; }
-.meta-line { font-size: 11px; color: var(--muted); align-self: center; }
+/* ---------- 타이핑 인디케이터 (••• 애니메이션) ---------- */
+.typing-bubble {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 14px !important;
+  background: #ffffff !important;
+  border-radius: 14px !important;
+  border-top-left-radius: 4px !important;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06);
+  width: fit-content;
+}
+.typing-dot {
+  width: 6.5px;
+  height: 6.5px;
+  background: #8e959e;
+  border-radius: 50%;
+  animation: kakaoTyping 1.4s infinite ease-in-out both;
+  display: inline-block;
+}
+.typing-dot:nth-child(1) { animation-delay: -0.32s; }
+.typing-dot:nth-child(2) { animation-delay: -0.16s; }
+.typing-dot:nth-child(3) { animation-delay: 0s; }
+@keyframes kakaoTyping {
+  0%, 80%, 100% {
+    transform: scale(0.6);
+    opacity: 0.35;
+  }
+  40% {
+    transform: scale(1.2);
+    opacity: 1;
+    background: #4a525d;
+  }
+}
+.typing-text {
+  font-size: 10.5px;
+  color: #63778a;
+  padding-bottom: 2px;
+}
 
 @media (max-width: 400px) {
   .panel { padding: 10px 10px 36px; }
