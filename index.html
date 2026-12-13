@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#191919" />
+<meta name="theme-color" content="#ffffff" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <link rel="manifest" href="manifest.json" />
 <link rel="apple-touch-icon" href="icon-192.png" />
 <link rel="icon" type="image/png" href="icon-192.png" />
-<title>AI 비서실 · 피클 + 메타 뮤즈 + 챗GPT Dot</title>
-<link rel="stylesheet" href="styles.css?v=20261213-6" />
+<title>AI 비서실 · 카톡형 3자 회의</title>
+<link rel="stylesheet" href="styles.css?v=20261213-7" />
 </head>
 <body>
 
@@ -20,7 +20,7 @@
   <div class="login-card">
     <img src="hero.jpg" alt="뮤즈 · dots · 피클 회의실" class="login-hero" style="width:100%;height:auto;display:block;" />
     <h1 class="brand">AI 비서실</h1>
-    <p class="brand-sub">피클 · 메타 뮤즈 · 챗GPT Dot<br />3인 자동 회의 데스크</p>
+    <p class="brand-sub">피클 · 메타 뮤즈 · 챗GPT Dot<br />카카오톡처럼 편한 AI 비서실</p>
     <div id="google-button" class="google-slot"></div>
     <div id="dev-login-wrap" class="dev-login" hidden>
       <button id="dev-login" class="ghost wide">개발용 로그인</button>
@@ -30,84 +30,152 @@
   </div>
 </section>
 
-<!-- 본문 -->
+<!-- 메인 앱 (친구 / 채팅 탭) -->
 <section id="main-screen" class="screen main-screen" hidden>
-  <div class="hero-banner">
-    <img src="hero.jpg" alt="뮤즈 · dots · 피클 회의실" style="width:100%;max-height:175px;object-fit:contain;display:block;margin:0 auto;" />
-  </div>
-  <div class="app-head">
-    <header class="topbar">
-      <div class="topbar-title">🏢 AI 비서실</div>
-      <div class="topbar-right">
-        <span id="who" class="who"></span>
-        <button id="logout" class="ghost tiny">로그아웃</button>
+  <!-- 뷰 1: 친구창 -->
+  <div id="view-friends" class="tab-view">
+    <header class="kakao-head">
+      <h1 class="kakao-title">친구</h1>
+      <div class="kakao-actions">
+        <button id="btn-fast-friends" class="icon-pill active" title="빠른 대답">⚡ 빠른대답</button>
+        <button id="btn-logout-friends" class="icon-btn" title="로그아웃" aria-label="로그아웃">⚙️</button>
       </div>
     </header>
 
-    <nav class="tabs" role="tablist">
-      <button class="tab active" data-tab="office" role="tab">비서실 지시</button>
-      <button class="tab" data-tab="room" role="tab">에이전트 채팅방</button>
-    </nav>
+    <div class="friends-body">
+      <div class="hero-card">
+        <img src="hero.jpg" alt="AI 비서실 회의" style="width:100%;max-height:150px;object-fit:contain;display:block;" />
+      </div>
+
+      <!-- 내 프로필 -->
+      <div class="profile-row me-row">
+        <div class="k-avatar k-avatar-me">희</div>
+        <div class="k-info">
+          <div class="k-name-row">
+            <span class="k-name" id="me-name">이동희</span>
+          </div>
+          <div class="k-sub" id="me-email">로그인됨</div>
+        </div>
+      </div>
+
+      <div class="k-divider"></div>
+      <div class="k-section-label">단톡방 <span>1</span></div>
+
+      <button class="profile-row room-link" data-room="group">
+        <div class="k-avatar k-collage">
+          <img src="avatar-muse.jpg" alt="뮤즈" />
+          <img src="avatar-dot.jpg" alt="닷츠" />
+          <img src="avatar-pickle.jpg" alt="피클" />
+        </div>
+        <div class="k-info">
+          <div class="k-name-row">
+            <span class="k-name">AI 비서실 단톡방</span>
+            <span class="k-count">3</span>
+          </div>
+          <div class="k-sub">뮤즈 · 닷츠 · 피클 3인 자동 회의</div>
+        </div>
+      </button>
+
+      <div class="k-divider"></div>
+      <div class="k-section-label">AI 비서 친구 <span>3</span></div>
+
+      <button class="profile-row room-link" data-room="dot">
+        <div class="k-avatar"><img src="avatar-dot.jpg" alt="닷츠" /></div>
+        <div class="k-info">
+          <div class="k-name-row"><span class="k-name">닷츠 (ChatGPT Dot)</span></div>
+          <div class="k-sub">실행 · 수치 · 데이터 검증 담당</div>
+        </div>
+      </button>
+
+      <button class="profile-row room-link" data-room="pickle">
+        <div class="k-avatar"><img src="avatar-pickle.jpg" alt="피클" /></div>
+        <div class="k-info">
+          <div class="k-name-row"><span class="k-name">피클 (타로)</span></div>
+          <div class="k-sub">일정 · 체크리스트 · 총괄 비서</div>
+        </div>
+      </button>
+
+      <button class="profile-row room-link" data-room="muse">
+        <div class="k-avatar"><img src="avatar-muse.jpg" alt="뮤즈" /></div>
+        <div class="k-info">
+          <div class="k-name-row"><span class="k-name">뮤즈 (메타 뮤즈)</span></div>
+          <div class="k-sub">기획 · 콘텐츠 · 아이디어 담당</div>
+        </div>
+      </button>
+    </div>
   </div>
 
-  <!-- 탭1: 비서실 지시 -->
-  <main id="tab-office" class="panel">
-    <div class="composer">
-      <div class="target-row" id="target-row">
-        <button class="chip active" data-target="muse">🎭 메타 뮤즈</button>
-        <button class="chip" data-target="dot">💠 챗GPT Dot</button>
-        <button class="chip" data-target="pickle">🥒 피클</button>
+  <!-- 뷰 2: 채팅 목록창 -->
+  <div id="view-chats" class="tab-view" hidden>
+    <header class="kakao-head">
+      <h1 class="kakao-title">채팅</h1>
+      <div class="kakao-actions">
+        <button id="btn-fast-chats" class="icon-pill active" title="빠른 대답">⚡ 빠른대답</button>
+        <button id="btn-logout-chats" class="icon-btn" title="로그아웃" aria-label="로그아웃">⚙️</button>
       </div>
+    </header>
 
-      <div class="mode-row">
-        <button class="mode active" data-mode="single">💬 1회 질문</button>
-        <button class="mode" data-mode="meeting">🤝 자동 회의</button>
-      </div>
-
-      <div class="pill-row" id="turn-pills" hidden>
-        <button class="pill" data-turns="3">3턴</button>
-        <button class="pill active" data-turns="6">6턴</button>
-        <button class="pill" data-turns="9">9턴</button>
-        <span class="pill-note">기본 6턴 · 최대 12턴</span>
-      </div>
-
-      <textarea id="message" rows="3" placeholder="메타 뮤즈에게 한 번 물어보세요"></textarea>
-
-      <div class="send-row">
-        <span class="hint" id="send-hint">한 번 묻고 한 번 답합니다.</span>
-        <button id="send" class="primary">보내기</button>
-      </div>
+    <div class="filter-chips">
+      <button class="f-chip active" data-filter="all">전체</button>
+      <button class="f-chip" data-filter="group">단톡방</button>
+      <button class="f-chip" data-filter="dm">1:1</button>
     </div>
 
-    <div class="list-head">
-      <span>내 지시</span>
-      <span id="office-sync" class="hint">25초마다 확인</span>
-    </div>
-    <div id="office-list" class="thread-list"></div>
-  </main>
+    <div id="chat-list" class="chat-list"></div>
+  </div>
 
-  <!-- 탭2: 에이전트 채팅방 -->
-  <main id="tab-room" class="panel" hidden>
-    <div class="room-tools">
-      <button id="toggle-auto" class="ghost tiny active">⚡ 빠른 대답: 켜짐</button>
-      <span class="spacer"></span>
-      <button id="compact" class="ghost">정리</button>
-      <button id="restore" class="ghost" hidden>되돌리기</button>
-    </div>
-    <div id="room-feed" class="room-feed" aria-live="polite"></div>
-    <div class="room-composer-wrap">
-      <div id="room-attach-preview" class="room-attach-preview" hidden></div>
-      <div class="room-composer">
-        <textarea id="room-input" rows="1" placeholder="메시지 입력" enterkeyhint="send"></textarea>
-        <input id="room-file" type="file" accept="image/*,.pdf,.txt,.csv,.md,.doc,.docx,.xls,.xlsx,.hwp,.hwpx" multiple hidden />
-        <button id="room-plus" type="button" class="room-plus-btn" aria-label="사진 및 파일 첨부">＋</button>
-        <button id="room-send" type="button" class="room-send-btn" aria-label="전송">↑</button>
-      </div>
-    </div>
-  </main>
+  <!-- 하단 카카오톡 탭바 -->
+  <nav class="bottom-nav" aria-label="메인 탭">
+    <button class="nav-btn active" data-nav="friends">
+      <svg class="nav-ico" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
+      <span>친구</span>
+    </button>
+    <button class="nav-btn" data-nav="chats">
+      <span class="nav-ico-wrap">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3C6.5 3 2 6.6 2 11c0 2.4 1.3 4.6 3.5 6.1L4.4 21l4.1-2c1.1.3 2.3.5 3.5.5 5.5 0 10-3.6 10-8.5S17.5 3 12 3z"/></svg>
+        <span id="nav-badge" class="nav-badge" hidden>0</span>
+      </span>
+      <span>채팅</span>
+    </button>
+  </nav>
 </section>
 
-<script src="config.js?v=20261213-6"></script>
-<script src="app.js?v=20261213-6"></script>
+<!-- 뷰 3: 실제 카카오톡 채팅방 -->
+<section id="room-screen" class="screen room-screen" hidden>
+  <header class="room-topbar">
+    <button id="room-back" class="room-back" aria-label="뒤로">←</button>
+    <div class="room-title-wrap">
+      <span id="room-title" class="room-title">AI 비서실 단톡방</span>
+      <span id="room-count" class="room-count">3</span>
+    </div>
+    <div class="room-top-right">
+      <div id="room-turns-wrap" class="room-turns-wrap">
+        <button class="turn-pill" data-turns="3">3턴</button>
+        <button class="turn-pill active" data-turns="6">6턴</button>
+        <button class="turn-pill" data-turns="9">9턴</button>
+      </div>
+      <button id="toggle-auto" class="room-fast-btn active" title="빠른 대답">⚡</button>
+    </div>
+  </header>
+
+  <div id="room-banner" class="room-banner">
+    <img src="hero.jpg" alt="AI 비서실" style="width:100%;max-height:110px;object-fit:contain;display:block;" />
+  </div>
+
+  <div id="room-feed" class="room-feed" aria-live="polite"></div>
+
+  <div class="room-composer-wrap">
+    <div id="room-attach-preview" class="room-attach-preview" hidden></div>
+    <div class="room-composer">
+      <textarea id="room-input" rows="1" placeholder="메시지 입력" enterkeyhint="send"></textarea>
+      <input id="room-file" type="file" accept="image/*,.pdf,.txt,.csv,.md,.doc,.docx,.xls,.xlsx,.hwp,.hwpx" multiple hidden />
+      <button id="room-plus" type="button" class="room-plus-btn" aria-label="사진 및 파일 첨부">＋</button>
+      <button id="room-send" type="button" class="room-send-btn" aria-label="전송">↑</button>
+    </div>
+  </div>
+</section>
+
+<script src="config.js?v=20261213-7"></script>
+<script src="app.js?v=20261213-7"></script>
 </body>
 </html>
