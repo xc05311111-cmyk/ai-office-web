@@ -275,8 +275,56 @@
     render();
   }
 
+  const SEEN_KEY = "ai_office_seen_replies_v1";
+
+  function loadSeenMap() {
+    try {
+      const raw = localStorage.getItem(SEEN_KEY);
+      if (!raw) return null;
+      return JSON.parse(raw) || {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveSeenMap(map) {
+    try {
+      localStorage.setItem(SEEN_KEY, JSON.stringify(map));
+    } catch {}
+  }
+
+  function ensureSeenInitialized() {
+    let map = loadSeenMap();
+    if (map === null) {
+      map = {};
+      for (const it of state.feed || []) {
+        if (it.reply && it.id) map[it.id] = 1;
+      }
+      saveSeenMap(map);
+    }
+    return map;
+  }
+
+  function markRoomRead(roomId) {
+    if (!roomId) return;
+    const map = ensureSeenInitialized();
+    const threads = groupThreads(state.feed || []);
+    let changed = false;
+    for (const th of threads) {
+      if (roomOfThread(th) !== roomId) continue;
+      for (const it of th) {
+        if (it.reply && it.id && !map[it.id]) {
+          map[it.id] = 1;
+          changed = true;
+        }
+      }
+    }
+    if (changed) saveSeenMap(map);
+  }
+
   function openRoom(roomId, fromHistory = false) {
     state.activeRoom = roomId;
+    markRoomRead(roomId);
     if (!fromHistory && (!history.state || history.state.room !== roomId)) {
       try {
         history.pushState({ room: roomId }, "");
@@ -385,6 +433,7 @@
   /* ------------------------------------------------------------- 그리기 */
   function render() {
     if (!state.token) return;
+    if (state.activeRoom) markRoomRead(state.activeRoom);
     renderChatList();
     if (state.activeRoom) renderRoom();
   }
@@ -392,6 +441,7 @@
   function renderChatList() {
     const list = $("chat-list");
     if (!list) return;
+    const seenMap = ensureSeenInitialized();
     const threads = groupThreads(state.feed);
     const byRoom = { group: [], dot: [], pickle: [], muse: [] };
     for (const th of threads) {
@@ -399,18 +449,17 @@
       if (byRoom[r]) byRoom[r].push(th);
     }
 
-    let totalPending = 0;
+    let totalUnread = 0;
     const order = ["group", "dot", "pickle", "muse"];
     const rows = [];
 
     for (const roomId of order) {
       const meta = ROOM_META[roomId];
-      if (state.filter !== "all" && meta.type !== state.filter) continue;
       const roomThreads = byRoom[roomId];
       const lastThread = roomThreads[roomThreads.length - 1];
       let preview = meta.defaultSub;
       let timeStr = "";
-      let pendingCount = 0;
+      let unreadCount = 0;
 
       if (lastThread) {
         const lastItems = lastThread;
@@ -424,19 +473,21 @@
           preview = threadTopic(lastItems);
           timeStr = fmtTime(first.created_at);
         }
-        pendingCount = roomThreads.reduce(
-          (acc, th) => acc + th.filter((it) => it.status === "pending").length,
+        unreadCount = roomThreads.reduce(
+          (acc, th) => acc + th.filter((it) => it.reply && it.id && !seenMap[it.id]).length,
           0
         );
-        totalPending += pendingCount;
+        totalUnread += unreadCount;
       }
 
-      rows.push({ roomId, meta, preview, timeStr, pendingCount });
+      if (state.filter === "all" || meta.type === state.filter) {
+        rows.push({ roomId, meta, preview, timeStr, unreadCount });
+      }
     }
 
     if ($("nav-badge")) {
-      $("nav-badge").hidden = totalPending === 0;
-      $("nav-badge").textContent = String(totalPending);
+      $("nav-badge").hidden = totalUnread === 0;
+      $("nav-badge").textContent = String(totalUnread);
     }
 
     list.innerHTML = "";
@@ -466,8 +517,8 @@
 
       const metaBox = el("div", "chat-meta");
       metaBox.appendChild(el("span", "chat-time", r.timeStr));
-      if (r.pendingCount > 0) {
-        metaBox.appendChild(el("span", "chat-unread", String(r.pendingCount)));
+      if (r.unreadCount > 0) {
+        metaBox.appendChild(el("span", "chat-unread", String(r.unreadCount)));
       }
       btn.appendChild(metaBox);
 
