@@ -36,7 +36,7 @@
     filter: "all",        // all | group | dm
     activeRoom: null,     // null | group | dot | pickle | muse
     turns: 6,
-    autoReply: true,
+    autoReply: false,
     feed: [],
     timer: null,
     sending: false,
@@ -235,7 +235,7 @@
     if (["all", "group", "dm"].includes(filter)) state.filter = filter;
     const turns = Number(localStorage.getItem(SK.turns) || 6);
     if ([3, 6, 9].includes(turns)) state.turns = turns;
-    state.autoReply = localStorage.getItem(SK.autoReply) !== "0";
+    state.autoReply = localStorage.getItem(SK.autoReply) === "1";
   }
 
   function savePrefs() {
