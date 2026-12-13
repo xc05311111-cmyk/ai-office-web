@@ -275,8 +275,13 @@
     render();
   }
 
-  function openRoom(roomId) {
+  function openRoom(roomId, fromHistory = false) {
     state.activeRoom = roomId;
+    if (!fromHistory && (!history.state || history.state.room !== roomId)) {
+      try {
+        history.pushState({ room: roomId }, "");
+      } catch {}
+    }
     const meta = ROOM_META[roomId] || ROOM_META.group;
     $("room-title").textContent = meta.title;
     $("room-count").textContent = meta.count || "";
@@ -290,7 +295,11 @@
     if (feed) feed.scrollTop = feed.scrollHeight;
   }
 
-  function closeRoom() {
+  function closeRoom(fromHistory = false) {
+    if (!fromHistory && history.state && history.state.room) {
+      history.back();
+      return;
+    }
     state.activeRoom = null;
     $("room-screen").hidden = true;
     $("main-screen").hidden = false;
@@ -434,12 +443,10 @@
     for (const r of rows) {
       const btn = el("button", "chat-row");
       if (r.roomId === "group") {
-        const av = el("div", "k-avatar k-collage");
-        ["avatar-muse.jpg", "avatar-dot.jpg", "avatar-pickle.jpg"].forEach((src) => {
-          const im = document.createElement("img");
-          im.src = src;
-          av.appendChild(im);
-        });
+        const av = el("div", "k-avatar");
+        const im = document.createElement("img");
+        im.src = "icon-192.png";
+        av.appendChild(im);
         btn.appendChild(av);
       } else {
         const av = el("div", "k-avatar");
@@ -793,7 +800,10 @@
       b.addEventListener("click", () => openRoom(b.dataset.room));
     });
 
-    $("room-back").addEventListener("click", closeRoom);
+    $("room-back").addEventListener("click", () => closeRoom(false));
+    window.addEventListener("popstate", () => {
+      if (state.activeRoom) closeRoom(true);
+    });
 
     document.querySelectorAll(".turn-pill").forEach((b) => {
       b.addEventListener("click", () => {
