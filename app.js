@@ -33,7 +33,9 @@
 
   // 2라운드 상호 토론 + 최종 보고서 구조에서 기본 회의 턴은 6턴이다.
   const DEFAULT_TURNS = 6;
-  const TURN_CHOICES = [3, 6, 9];
+  // 무한모드(∞): 서버 안전 상한(30턴)까지만 돌고 자동 종료된다.
+  const INFINITE_TURNS = 30;
+  const TURN_CHOICES = [3, 6, 9, INFINITE_TURNS];
   // 회의 첫 발언자(서버 SendRequest.start_with와 같은 값). 기본은 메타 뮤즈.
   const DEFAULT_START_WITH = "agent-room";
   const START_CHOICES = ["agent-room", "dot", "pickle"];
@@ -61,6 +63,8 @@
     timer: null,
     sending: false,
     acking: false,
+    pendingMeetingId: null,
+    stopping: false,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -498,6 +502,15 @@
     return p; // "dot" | "pickle" | "muse"
   }
 
+  // ∞ 무한모드로 열린 회의인지(서버 상한 30턴).
+  function isInfiniteThread(item) {
+    return !!(item && (item.infinite || Number(item.max_turns) >= INFINITE_TURNS));
+  }
+
+  function totalLabel(item) {
+    return isInfiniteThread(item) ? "∞" : String(item.max_turns || 1);
+  }
+
   function groupThreads(items) {
     const map = new Map();
     for (const it of items) {
@@ -577,14 +590,19 @@
         const lastReply = replies[replies.length - 1];
         const first = lastItems[0];
         if (lastReply) {
-          preview = `${SHORT[personOf(lastReply.source)]}: ${lastReply.reply}`;
+          preview = lastReply.status === "cancelled"
+            ? "⏹ 회의를 중단했습니다"
+            : `${SHORT[personOf(lastReply.source)]}: ${lastReply.reply}`;
           timeStr = fmtTime(lastReply.replied_at || first.created_at);
         } else {
           preview = threadTopic(lastItems);
           timeStr = fmtTime(first.created_at);
         }
         unreadCount = roomThreads.reduce(
-          (acc, th) => acc + th.filter((it) => it.reply && it.id && !seenMap[it.id]).length,
+          (acc, th) =>
+            acc +
+            th.filter((it) => it.reply && it.id && it.status !== "cancelled" && !seenMap[it.id])
+              .length,
           0
         );
         totalUnread += unreadCount;
@@ -761,6 +779,67 @@
     return row;
   }
 
+  /* ------------------------------------------- 진행 중 회의 상태줄 · ⏹ 중단 */
+  function pendingInRoom(roomId) {
+    const threads = groupThreads(state.feed).filter((th) => roomOfThread(th) === roomId);
+    for (const th of threads) {
+      for (const it of th) {
+        if (it.status === "pending" && !it.reply) return { item: it, thread: th };
+      }
+    }
+    return null;
+  }
+
+  function renderRoomStatus() {
+    const box = $("room-live");
+    const text = $("room-live-text");
+    if (!box) return;
+    const found = state.activeRoom ? pendingInRoom(state.activeRoom) : null;
+    const meeting = found && (found.item.max_turns || 1) > 1 ? found.item : null;
+    if (!meeting) {
+      box.hidden = true;
+      state.pendingMeetingId = null;
+      return;
+    }
+    const who = SHORT[personOf(meeting.source)] || "AI";
+    const suffix = isInfiniteThread(meeting) ? " · ∞ 무한" : "";
+    if (text) {
+      text.textContent = `⏳ ${who} ${meeting.turn_index}/${totalLabel(meeting)}턴 답변 대기 중${suffix}`;
+    }
+    state.pendingMeetingId = meeting.meeting_id || null;
+    box.hidden = false;
+  }
+
+  async function stopMeeting() {
+    if (!state.token || state.stopping) return;
+    const btn = $("room-stop");
+    let meetingId = state.pendingMeetingId;
+    if (!meetingId) {
+      const found = state.activeRoom ? pendingInRoom(state.activeRoom) : null;
+      meetingId = found && found.item.meeting_id;
+    }
+    if (!meetingId) {
+      renderRoomStatus();
+      return;
+    }
+    state.stopping = true;
+    if (btn) { btn.disabled = true; btn.textContent = "중단 중…"; }
+    try {
+      await api("/api/muse-chat/stop", { method: "POST", body: { meeting_id: meetingId } });
+      // 켜둔 빠른 대답이 중단 뒤에 답을 올리지 않게 타이머를 정리한다.
+      if (autoReplyTimer) { clearTimeout(autoReplyTimer); autoReplyTimer = null; }
+      autoReplyingId = null;
+      await refresh();
+    } catch (err) {
+      alert(err.message);
+      await refresh().catch(() => {});
+    } finally {
+      state.stopping = false;
+      if (btn) { btn.disabled = false; btn.textContent = "⏹ 중단"; }
+      renderRoomStatus();
+    }
+  }
+
   function bubble(personKey, text, timeStr, itemId) {
     const person = PEOPLE[personKey] || PEOPLE.muse;
     const isMe = person.side === "right";
@@ -802,6 +881,7 @@
 
   function renderRoom() {
     if (!state.activeRoom) return;
+    renderRoomStatus();
     const feed = $("room-feed");
     const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 90;
     const threads = groupThreads(state.feed).filter((th) => roomOfThread(th) === state.activeRoom);
@@ -843,11 +923,16 @@
           const who = personOf(it.source);
           if ((it.turn_index || 1) > 1) {
             const done = it.status === "done" && !!it.reply;
+            const mark = it.status === "cancelled" ? "" : done ? " done" : "";
             block.appendChild(
-              el("div", `relay-badge${done ? " done" : ""}`, `🤝 회의 ${it.turn_index}/${it.max_turns} · ${SHORT[who]}`)
+              el("div", `relay-badge${mark}`, `🤝 회의 ${it.turn_index}/${totalLabel(it)} · ${SHORT[who]}`)
             );
           }
-          if (it.reply) {
+          if (it.status === "cancelled") {
+            // 중단된 턴은 말풍선 대신 가운데 안내줄로 보여 준다.
+            block.appendChild(el("div", "room-cancel-notice", `⏹ 회의를 중단했습니다 · ${it.turn_index}/${totalLabel(it)}턴`));
+            ackIds.add(it.id);
+          } else if (it.reply) {
             block.appendChild(bubble(who, it.reply, fmtTime(it.replied_at), it.id));
             ackIds.add(it.id);
           } else {
@@ -1014,6 +1099,8 @@
     [$("btn-fast-friends"), $("btn-fast-chats"), $("toggle-auto")].forEach((b) => {
       if (b) b.addEventListener("click", toggleAuto);
     });
+
+    if ($("room-stop")) $("room-stop").addEventListener("click", stopMeeting);
 
     /* ---------- 채팅방 입력창 & 플러스(+) 사진/파일 첨부 ---------- */
     let roomFiles = [];
@@ -1184,8 +1271,11 @@
       roomSend.disabled = true;
       state.sending = true;
       try {
+        const infinite = state.turns >= INFINITE_TURNS;
         const payload = state.activeRoom === "group"
-          ? { message: fullMsg, meeting_turns: state.turns, start_with: state.startWith }
+          ? (infinite
+              ? { message: fullMsg, infinite: true, start_with: state.startWith }
+              : { message: fullMsg, meeting_turns: state.turns, start_with: state.startWith })
           : { message: fullMsg, meeting_turns: 1, target: state.activeRoom };
         const resp = await api("/api/muse-chat/send", { method: "POST", body: payload });
         // 메시지에 "닷츠부터"처럼 쓰면 서버가 그쪽을 첫 발언자로 정한다 → 화면 선택도 맞춘다.
