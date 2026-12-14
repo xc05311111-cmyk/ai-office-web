@@ -16,9 +16,22 @@
 
   const ROOM_META = {
     group: { title: "AI 비서실 단톡방", count: "3", defaultSub: "뮤즈 · 닷츠 · 피클 3인 자동 회의", type: "group" },
+    duo: { title: "뮤즈 · 닷츠 톡", count: "2", defaultSub: "뮤즈 · 닷츠 2인 자동 회의", type: "group" },
     dot: { title: "닷츠 (ChatGPT Dot)", count: "", defaultSub: "실행 · 수치 · 데이터 검증", type: "dm", avatar: "avatar-dot.jpg" },
     pickle: { title: "피클 (타로)", count: "", defaultSub: "일정 · 체크리스트 · 총괄 비서", type: "dm", avatar: "avatar-pickle.jpg" },
     muse: { title: "뮤즈 (메타 뮤즈)", count: "", defaultSub: "기획 · 콘텐츠 · 아이디어", type: "dm", avatar: "avatar-muse.jpg" },
+  };
+  // 서버 회의방 이름 → 화면 방 id
+  const SERVER_ROOM = { group3: "group", "duo-muse-dot": "duo" };
+  // 회의방(자동 회의)인 방과 그 참가자 구성
+  const MEETING_ROOMS = ["group", "duo"];
+  const ROOM_PARTICIPANTS = {
+    group: ["agent-room", "dot", "pickle"],
+    duo: ["agent-room", "dot"],
+  };
+  const ROOM_START_CHOICES = {
+    group: ["agent-room", "dot", "pickle"],
+    duo: ["agent-room", "dot"],
   };
 
   const SK = {
@@ -55,7 +68,7 @@
     email: null,
     nav: "friends",       // friends | chats
     filter: "all",        // all | group | dm
-    activeRoom: null,     // null | group | dot | pickle | muse
+    activeRoom: null,     // null | group | duo | dot | pickle | muse
     turns: DEFAULT_TURNS,
     startWith: DEFAULT_START_WITH,
     autoReply: false,
@@ -291,7 +304,9 @@
       b.classList.toggle("active", Number(b.dataset.turns) === state.turns);
     });
     if ($("room-start-with")) {
-      $("room-start-with").value = state.startWith;
+      const select = $("room-start-with");
+      const choices = state.activeRoom ? roomStartChoices(state.activeRoom) : START_CHOICES;
+      if (choices.includes(state.startWith)) select.value = state.startWith;
     }
     const autoText = state.autoReply ? "⚡ 빠른대답" : "⚡ 수동";
     [$("btn-fast-friends"), $("btn-fast-chats")].forEach((b) => {
@@ -367,17 +382,44 @@
       } catch {}
     }
     const meta = ROOM_META[roomId] || ROOM_META.group;
+    const isMeetingRoom = MEETING_ROOMS.includes(roomId);
     $("room-title").textContent = meta.title;
     $("room-count").textContent = meta.count || "";
     $("room-count").hidden = !meta.count;
-    $("room-turns-wrap").hidden = roomId !== "group";
-    if ($("room-start-wrap")) $("room-start-wrap").hidden = roomId !== "group";
-    $("room-banner").hidden = roomId !== "group";
+    $("room-turns-wrap").hidden = !isMeetingRoom;
+    if ($("room-start-wrap")) $("room-start-wrap").hidden = !isMeetingRoom;
+    if (isMeetingRoom) renderStartChoices(roomId);
+    $("room-banner").hidden = !isMeetingRoom;
     $("main-screen").hidden = true;
     $("room-screen").hidden = false;
     renderRoom();
     const feed = $("room-feed");
     if (feed) feed.scrollTop = feed.scrollHeight;
+  }
+
+  function roomStartChoices(roomId) {
+    return ROOM_START_CHOICES[roomId] || START_CHOICES;
+  }
+
+  // 저장된 시작 순서가 이 방의 참가자에 없으면(2인방에 '피클') 첫 참가자로 맞춘다.
+  function roomStartWith(roomId) {
+    const choices = roomStartChoices(roomId);
+    return choices.includes(state.startWith) ? state.startWith : choices[0];
+  }
+
+  // 방마다 시작 선택지를 다시 그린다(2인방에는 피클이 없다).
+  function renderStartChoices(roomId) {
+    const select = $("room-start-with");
+    if (!select) return;
+    const choices = roomStartChoices(roomId);
+    select.innerHTML = "";
+    for (const value of choices) {
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = SHORT[personOf(value)] || value;
+      select.appendChild(opt);
+    }
+    select.value = roomStartWith(roomId);
   }
 
   function closeRoom(fromHistory = false) {
@@ -497,9 +539,23 @@
 
   function roomOfThread(items) {
     const first = items[0];
+    // 서버가 내려준 회의방(3인방 group3 / 2인방 duo-muse-dot)을 우선 따른다.
+    const serverRoom = SERVER_ROOM[first.room];
+    if (serverRoom) return serverRoom;
+    // 참가자 구성만 있는 경우(이전 서버 응답)도 2인방을 알아본다.
+    const parts = Array.isArray(first.participants) ? first.participants : null;
+    if (parts && parts.length === 2 && parts.includes("agent-room") && parts.includes("dot")) {
+      return "duo";
+    }
     if ((first.max_turns || 1) > 1) return "group";
     const p = personOf(first.source);
     return p; // "dot" | "pickle" | "muse"
+  }
+
+  function participantsOfItem(item) {
+    const list = item && Array.isArray(item.participants) ? item.participants : null;
+    if (list && list.length) return list;
+    return START_CHOICES; // 참가자 정보가 없는 이전 회의는 3인방
   }
 
   // ∞ 무한모드로 열린 회의인지(서버 상한 30턴).
@@ -561,19 +617,40 @@
     if (state.activeRoom) renderRoom();
   }
 
+  // 방 아이콘: 3인방은 앱 아이콘, 2인방은 뮤즈·닷츠 두 얼굴 콜라주, 1:1은 상대 아바타
+  function roomAvatarEl(roomId) {
+    const av = el("div", "k-avatar");
+    let srcs;
+    if (roomId === "group") {
+      srcs = ["icon-192.png"];
+    } else if (roomId === "duo") {
+      srcs = ["avatar-muse.jpg", "avatar-dot.jpg"];
+      av.classList.add("k-avatar-duo");
+    } else {
+      srcs = [(ROOM_META[roomId] || {}).avatar || "avatar-muse.jpg"];
+    }
+    for (const src of srcs) {
+      const im = document.createElement("img");
+      im.src = src;
+      im.alt = (ROOM_META[roomId] || {}).title || "방";
+      av.appendChild(im);
+    }
+    return av;
+  }
+
   function renderChatList() {
     const list = $("chat-list");
     if (!list) return;
     const seenMap = ensureSeenInitialized();
     const threads = groupThreads(state.feed);
-    const byRoom = { group: [], dot: [], pickle: [], muse: [] };
+    const byRoom = { group: [], duo: [], dot: [], pickle: [], muse: [] };
     for (const th of threads) {
       const r = roomOfThread(th);
       if (byRoom[r]) byRoom[r].push(th);
     }
 
     let totalUnread = 0;
-    const order = ["group", "dot", "pickle", "muse"];
+    const order = ["group", "duo", "dot", "pickle", "muse"];
     const rows = [];
 
     for (const roomId of order) {
@@ -621,19 +698,7 @@
     list.innerHTML = "";
     for (const r of rows) {
       const btn = el("button", "chat-row");
-      if (r.roomId === "group") {
-        const av = el("div", "k-avatar");
-        const im = document.createElement("img");
-        im.src = "icon-192.png";
-        av.appendChild(im);
-        btn.appendChild(av);
-      } else {
-        const av = el("div", "k-avatar");
-        const im = document.createElement("img");
-        im.src = r.meta.avatar;
-        av.appendChild(im);
-        btn.appendChild(av);
-      }
+      btn.appendChild(roomAvatarEl(r.roomId));
 
       const info = el("div", "k-info");
       const nameRow = el("div", "k-name-row");
@@ -889,10 +954,12 @@
 
     feed.innerHTML = "";
     if (!threads.length) {
-      const msg = state.activeRoom === "group"
+      const empty = state.activeRoom === "group"
         ? "단톡방이 열렸어요! 아래에서 첫 안건을 입력해 보세요."
+        : state.activeRoom === "duo"
+        ? "뮤즈·닷츠 2인방이에요. 아래에서 첫 안건을 입력하면 두 사람이 번갈아 토론해요."
         : `${ROOM_META[state.activeRoom].title}와의 1:1 대화방이에요. 메시지를 보내 보세요!`;
-      feed.appendChild(el("p", "empty", msg));
+      feed.appendChild(el("p", "empty", empty));
       return;
     }
 
@@ -978,6 +1045,8 @@
     const turn = item.turn_index || 1;
     const maxTurns = item.max_turns || 1;
     const isFinal = turn >= maxTurns;
+    // 2인방(뮤즈·닷츠)에는 피클 발언이 없으므로 시연 답변도 두 사람 기준으로 쓴다.
+    const duoRoom = !participantsOfItem(item).includes("pickle");
 
     if (maxTurns === 1) {
       if (who === "muse") return `네! '${topic}' 건 기획·아이디어 관점에서 바로 잡아봤어요.\n핵심 포인트를 짚어보면 타겟이 한눈에 끌리는 훅과 직관적인 흐름이 가장 중요합니다. 원하시면 초안이나 카피 몇 가지 바로 뽑아드릴게요!`;
@@ -986,14 +1055,14 @@
     }
 
     if (isFinal) {
-      return demoFinalReport(topic);
+      return demoFinalReport(topic, item);
     }
 
     if (who === "muse") {
       if (turn === 1) {
         return `[1라운드 · 기획 & 콘텐츠]\n'${topic}' 건의 요청은 "지금 성과를 다음 달 콘텐츠로 어떻게 이어갈지"입니다.\n1) 잘 된 유입 경로를 그대로 재사용하는 구성이 우선입니다.\n2) 정보형(Q&A)과 신뢰형(후기·과정)을 섞어야 이탈이 줄어듭니다.\n3) 디자인은 첫 3초에 핵심 문장이 보이게 잡는 편이 좋습니다.\n닷츠는 어떤 지표로 효과를 판단할지 짚어 주세요.`;
       }
-      return `[2라운드 · 반론과 수정안]\n닷츠가 지적한 표본 부족은 인정합니다. 재사용 구성을 유지하되, 신규 시리즈는 2편만 먼저 만들어 반응을 보고 늘리는 쪽으로 수정안을 냅니다. 피클의 일정안(주 1편)에 맞춰 촬영 분량도 줄이면 디자인 품질은 오히려 올라갑니다.`;
+      return `[2라운드 · 반론과 수정안]\n닷츠가 지적한 표본 부족은 인정합니다. 재사용 구성을 유지하되, 신규 시리즈는 2편만 먼저 만들어 반응을 보고 늘리는 쪽으로 수정안을 냅니다. ${duoRoom ? "닷츠가 정한 2주 측정 주기에 맞춰 제작 분량을 줄이면" : "피클의 일정안(주 1편)에 맞춰 촬영 분량도 줄이면"} 디자인 품질은 오히려 올라갑니다.`;
     } else if (who === "dot") {
       return `[${turn <= 3 ? "1라운드 · 수치 검증" : "2라운드 · 검증 반론"}]\n뮤즈의 구성안은 방향은 맞지만 판단 근거가 부족합니다.\n콘텐츠별로 노출·클릭·시청 지속률을 같은 기간으로 비교해야 하고, 1편당 제작 공수 대비 유입으로 계산해야 합니다.\n측정은 2주 단위로 끊고, 기준 미달이면 다음 편을 바꾸는 규칙을 미리 정해 두는 편이 안전합니다.`;
     } else if (who === "pickle") {
@@ -1002,21 +1071,25 @@
     return `'${topic}' 건 검토 완료했습니다.`;
   }
 
-  function demoFinalReport(topic) {
-    return [
+  function demoFinalReport(topic, item) {
+    const hasPickle = participantsOfItem(item).includes("pickle");
+    const lines = [
       "[1. 최종 결론]",
       `'${topic}' 건은 새로 만들기보다 이미 반응이 나온 형식을 반복하면서 주 1편 속도를 지키는 쪽으로 정리했습니다.`,
       "",
       "[2. 쟁점별 의견 및 합의]",
       "- 형식: 뮤즈는 재사용 구성을, 닷츠는 지표 비교를 요구했습니다. 모두 '작게 먼저 검증'에 합의했습니다.",
-      "- 일정·비용: 피클의 주 1편안을 기준으로 하고, 편집 단가는 외주 견적 확인 후 확정하기로 했습니다.",
+      hasPickle
+        ? "- 일정·비용: 피클의 주 1편안을 기준으로 하고, 편집 단가는 외주 견적 확인 후 확정하기로 했습니다."
+        : "- 일정·비용: 두 사람이 2주 측정 주기와 편집 단가 확인을 나눠 맡기로 했습니다.",
       "- 이견 유지: 신규 시리즈 편수를 두고 의견이 갈려, 2편 먼저 제작하는 것으로 절충했습니다.",
       "",
       "[3. 바로 실행할 제안]",
       "- 1) 이번 주: 재사용 형식 2편 기획·촬영 — 담당·마감 확정",
       "- 2) 2주 뒤: 노출·클릭·지속률 비교 후 다음 2편 방향 결정",
       "- 3) 3편 예산 상한을 먼저 정하고 편집 단가 확인",
-    ].join("\n");
+    ];
+    return lines.join("\n");
   }
 
   async function checkAutoReply() {
@@ -1272,15 +1345,22 @@
       state.sending = true;
       try {
         const infinite = state.turns >= INFINITE_TURNS;
-        const payload = state.activeRoom === "group"
-          ? (infinite
-              ? { message: fullMsg, infinite: true, start_with: state.startWith }
-              : { message: fullMsg, meeting_turns: state.turns, start_with: state.startWith })
-          : { message: fullMsg, meeting_turns: 1, target: state.activeRoom };
+        const isMeetingRoom = MEETING_ROOMS.includes(state.activeRoom);
+        let payload;
+        if (isMeetingRoom) {
+          const startWith = roomStartWith(state.activeRoom);
+          const participants = ROOM_PARTICIPANTS[state.activeRoom];
+          payload = infinite
+            ? { message: fullMsg, infinite: true, start_with: startWith, participants }
+            : { message: fullMsg, meeting_turns: state.turns, start_with: startWith, participants };
+        } else {
+          payload = { message: fullMsg, meeting_turns: 1, target: state.activeRoom };
+        }
         const resp = await api("/api/muse-chat/send", { method: "POST", body: payload });
         // 메시지에 "닷츠부터"처럼 쓰면 서버가 그쪽을 첫 발언자로 정한다 → 화면 선택도 맞춘다.
         const serverStart = resp && resp.meeting && resp.meeting.start_with;
-        if (serverStart && START_CHOICES.includes(serverStart) && serverStart !== state.startWith) {
+        const startChoices = roomStartChoices(state.activeRoom);
+        if (serverStart && startChoices.includes(serverStart) && serverStart !== state.startWith) {
           state.startWith = serverStart;
           savePrefs();
           applyPrefs();

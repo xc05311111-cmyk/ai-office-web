@@ -170,6 +170,29 @@ textarea { font: inherit; }
   color: #191919;
   font-weight: 800;
 }
+/* 2인 단톡방 아이콘: 뮤즈·닷츠 두 얼굴 콜라주 */
+.k-avatar.k-avatar-duo {
+  position: relative;
+  display: block;
+  background: #eef1f5;
+}
+.k-avatar.k-avatar-duo img {
+  position: absolute;
+  width: 66%;
+  height: 66%;
+  border-radius: 50%;
+  border: 1.5px solid #fff;
+  object-fit: cover;
+  box-sizing: border-box;
+}
+.k-avatar.k-avatar-duo img:first-child {
+  left: 0;
+  top: 0;
+}
+.k-avatar.k-avatar-duo img:last-child {
+  right: 0;
+  bottom: 0;
+}
 .k-collage {
   display: grid;
   grid-template-columns: 1fr 1fr;
