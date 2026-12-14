@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icon-192.png" />
 <link rel="icon" type="image/png" href="icon-192.png" />
 <title>AI 비서실 · 카톡형 3자 회의</title>
-<link rel="stylesheet" href="styles.css?v=20261214-7" />
+<link rel="stylesheet" href="styles.css?v=20261214-8" />
 </head>
 <body>
 
@@ -156,6 +156,14 @@
         <button class="turn-pill active" data-turns="6">6턴</button>
         <button class="turn-pill" data-turns="9">9턴</button>
       </div>
+      <div id="room-start-wrap" class="room-start-wrap" title="회의 첫 발언자 (메시지에 '닷츠부터'처럼 쓰면 그쪽이 우선)">
+        <span class="room-start-label">시작</span>
+        <select id="room-start-with" class="room-start-select" aria-label="회의 첫 발언자">
+          <option value="agent-room">뮤즈</option>
+          <option value="dot">닷츠</option>
+          <option value="pickle">피클</option>
+        </select>
+      </div>
       <button id="toggle-auto" class="room-fast-btn" title="빠른 대답">⚡</button>
     </div>
   </header>
@@ -192,7 +200,7 @@
   </div>
 </section>
 
-<script src="config.js?v=20261214-7"></script>
-<script src="app.js?v=20261214-7"></script>
+<script src="config.js?v=20261214-8"></script>
+<script src="app.js?v=20261214-8"></script>
 </body>
 </html>

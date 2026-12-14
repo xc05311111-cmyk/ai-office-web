@@ -26,6 +26,7 @@
     nav: "ai_office_nav",
     turns: "ai_office_turns",
     turnsV: "ai_office_turns_version",
+    startWith: "ai_office_start_with",
     autoReply: "ai_office_auto_reply",
     filter: "ai_office_chat_filter",
   };
@@ -33,6 +34,9 @@
   // 2라운드 상호 토론 + 최종 보고서 구조에서 기본 회의 턴은 6턴이다.
   const DEFAULT_TURNS = 6;
   const TURN_CHOICES = [3, 6, 9];
+  // 회의 첫 발언자(서버 SendRequest.start_with와 같은 값). 기본은 메타 뮤즈.
+  const DEFAULT_START_WITH = "agent-room";
+  const START_CHOICES = ["agent-room", "dot", "pickle"];
   // 서버와 같은 상한(릴레이 SendRequest.message max_length)
   const MAX_MESSAGE_CHARS = 12000;
   // 첨부 텍스트 파일 본문으로 넣을 수 있는 합계 글자 수
@@ -51,6 +55,7 @@
     filter: "all",        // all | group | dm
     activeRoom: null,     // null | group | dot | pickle | muse
     turns: DEFAULT_TURNS,
+    startWith: DEFAULT_START_WITH,
     autoReply: false,
     feed: [],
     timer: null,
@@ -257,12 +262,15 @@
       localStorage.setItem(SK.turns, String(state.turns));
     }
     state.autoReply = localStorage.getItem(SK.autoReply) === "1";
+    const startWith = localStorage.getItem(SK.startWith);
+    if (START_CHOICES.includes(startWith)) state.startWith = startWith;
   }
 
   function savePrefs() {
     localStorage.setItem(SK.nav, state.nav);
     localStorage.setItem(SK.filter, state.filter);
     localStorage.setItem(SK.turns, String(state.turns));
+    localStorage.setItem(SK.startWith, state.startWith);
     localStorage.setItem(SK.autoReply, state.autoReply ? "1" : "0");
   }
 
@@ -278,6 +286,9 @@
     document.querySelectorAll(".turn-pill").forEach((b) => {
       b.classList.toggle("active", Number(b.dataset.turns) === state.turns);
     });
+    if ($("room-start-with")) {
+      $("room-start-with").value = state.startWith;
+    }
     const autoText = state.autoReply ? "⚡ 빠른대답" : "⚡ 수동";
     [$("btn-fast-friends"), $("btn-fast-chats")].forEach((b) => {
       if (!b) return;
@@ -356,6 +367,7 @@
     $("room-count").textContent = meta.count || "";
     $("room-count").hidden = !meta.count;
     $("room-turns-wrap").hidden = roomId !== "group";
+    if ($("room-start-wrap")) $("room-start-wrap").hidden = roomId !== "group";
     $("room-banner").hidden = roomId !== "group";
     $("main-screen").hidden = true;
     $("room-screen").hidden = false;
@@ -984,6 +996,15 @@
       });
     });
 
+    if ($("room-start-with")) {
+      $("room-start-with").addEventListener("change", (event) => {
+        const value = event.target.value;
+        if (!START_CHOICES.includes(value)) return;
+        state.startWith = value;
+        savePrefs();
+      });
+    }
+
     const toggleAuto = () => {
       state.autoReply = !state.autoReply;
       savePrefs();
@@ -1164,9 +1185,16 @@
       state.sending = true;
       try {
         const payload = state.activeRoom === "group"
-          ? { message: fullMsg, meeting_turns: state.turns }
+          ? { message: fullMsg, meeting_turns: state.turns, start_with: state.startWith }
           : { message: fullMsg, meeting_turns: 1, target: state.activeRoom };
         const resp = await api("/api/muse-chat/send", { method: "POST", body: payload });
+        // 메시지에 "닷츠부터"처럼 쓰면 서버가 그쪽을 첫 발언자로 정한다 → 화면 선택도 맞춘다.
+        const serverStart = resp && resp.meeting && resp.meeting.start_with;
+        if (serverStart && START_CHOICES.includes(serverStart) && serverStart !== state.startWith) {
+          state.startWith = serverStart;
+          savePrefs();
+          applyPrefs();
+        }
         const itemId = resp && resp.item && resp.item.id;
         saveLocalAttach(itemId, savedAtt);
         roomInput.value = "";
