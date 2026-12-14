@@ -370,9 +370,68 @@
     refresh().catch(() => {});
   }
 
+  /* ------------------------------------------------- 로컬 피드 캐시(영구 보존)
+     Render 무료 인스턴스가 재시작해 서버 메모리(/tmp)가 비어도,
+     브라우저에 남긴 이전 대화 내역과 서버 최신 항목을 id 기준으로 병합해
+     채팅 내역이 사라지지 않게 한다. (서버 항목 우선) */
+  const FEED_CACHE_KEY = "ai_office_feed_cache_v1";
+  const FEED_CACHE_MAX = 300;
+
+  function readFeedCache() {
+    try {
+      const raw = localStorage.getItem(FEED_CACHE_KEY);
+      if (!raw) return [];
+      const data = JSON.parse(raw);
+      if (!data || typeof data !== "object") return [];
+      if ((data.email || "") !== (state.email || "")) return [];
+      const items = Array.isArray(data.items) ? data.items : [];
+      return items.filter((it) => it && it.id);
+    } catch (err) {
+      return [];
+    }
+  }
+
+  function writeFeedCache(items) {
+    try {
+      const rows = (items || []).filter((it) => it && it.id).slice(-FEED_CACHE_MAX);
+      localStorage.setItem(
+        FEED_CACHE_KEY,
+        JSON.stringify({ v: 1, email: state.email || "", saved_at: new Date().toISOString(), items: rows })
+      );
+    } catch (err) { /* 저장 공간 부족 등은 무시 */ }
+  }
+
+  function feedSortKey(it) {
+    return `${it.created_at || ""}|${String(it.turn_index || 0).padStart(3, "0")}`;
+  }
+
+  function mergeFeed(serverItems) {
+    const server = (serverItems || []).filter((it) => it && it.id);
+    const serverIds = new Set(server.map((it) => it.id));
+    // 서버에 없는 로컬 내역. 아직 답을 기다리는 pending 항목은 서버가 정본이므로 제외.
+    const onlyLocal = readFeedCache().filter((it) => !serverIds.has(it.id) && it.status !== "pending");
+    if (onlyLocal.length) {
+      // 지난 대화를 새 답변으로 오인해 안 읽음 배지가 뜨지 않도록 읽음 처리
+      const seen = ensureSeenInitialized();
+      let changed = false;
+      for (const it of onlyLocal) {
+        if (it.reply && !seen[it.id]) { seen[it.id] = 1; changed = true; }
+      }
+      if (changed) saveSeenMap(seen);
+    }
+    const merged = server.concat(onlyLocal);
+    merged.sort((a, b) => {
+      const ka = feedSortKey(a), kb = feedSortKey(b);
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
+    const out = merged.slice(-FEED_CACHE_MAX);
+    writeFeedCache(out);
+    return out;
+  }
+
   async function refresh() {
     const data = await api("/api/agent-chat/feed?limit=150");
-    state.feed = data.items || [];
+    state.feed = mergeFeed(data.items || []);
     render();
     checkAutoReply();
   }
@@ -760,6 +819,7 @@
       state.feed = state.feed.map((it) =>
         targets.includes(it.id) ? Object.assign({}, it, { acked: true }) : it
       );
+      writeFeedCache(state.feed);
     } catch (err) { /* ignore */ }
     finally { state.acking = false; }
   }
