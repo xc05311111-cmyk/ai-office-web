@@ -25,9 +25,24 @@
     session: "ai_office_session",
     nav: "ai_office_nav",
     turns: "ai_office_turns",
+    turnsV: "ai_office_turns_version",
     autoReply: "ai_office_auto_reply",
     filter: "ai_office_chat_filter",
   };
+
+  // 2라운드 상호 토론 + 최종 보고서 구조에서 기본 회의 턴은 6턴이다.
+  const DEFAULT_TURNS = 6;
+  const TURN_CHOICES = [3, 6, 9];
+  // 서버와 같은 상한(릴레이 SendRequest.message max_length)
+  const MAX_MESSAGE_CHARS = 12000;
+  // 첨부 텍스트 파일 본문으로 넣을 수 있는 합계 글자 수
+  const FILE_CONTENT_BUDGET = 8000;
+  const MAX_TEXT_FILE_BYTES = 512 * 1024;
+  // 내용을 읽어 회의 본문에 싣는 텍스트 기반 확장자
+  const TEXT_EXTENSIONS = new Set([
+    "txt", "md", "markdown", "csv", "tsv", "json", "log", "yml", "yaml",
+    "xml", "html", "htm", "srt", "vtt", "ini", "conf", "py", "js", "css",
+  ]);
 
   const state = {
     token: null,
@@ -35,7 +50,7 @@
     nav: "friends",       // friends | chats
     filter: "all",        // all | group | dm
     activeRoom: null,     // null | group | dot | pickle | muse
-    turns: 6,
+    turns: DEFAULT_TURNS,
     autoReply: false,
     feed: [],
     timer: null,
@@ -233,8 +248,14 @@
     if (nav === "friends" || nav === "chats") state.nav = nav;
     const filter = localStorage.getItem(SK.filter);
     if (["all", "group", "dm"].includes(filter)) state.filter = filter;
-    const turns = Number(localStorage.getItem(SK.turns) || 6);
-    if ([3, 6, 9].includes(turns)) state.turns = turns;
+    const turns = Number(localStorage.getItem(SK.turns) || DEFAULT_TURNS);
+    if (TURN_CHOICES.includes(turns)) state.turns = turns;
+    // 예전 버전에서 저장된 턴 값(3 등)은 한 번만 새 기본값(6)으로 맞춘다.
+    if (!localStorage.getItem(SK.turnsV)) {
+      state.turns = DEFAULT_TURNS;
+      localStorage.setItem(SK.turnsV, "1");
+      localStorage.setItem(SK.turns, String(state.turns));
+    }
     state.autoReply = localStorage.getItem(SK.autoReply) === "1";
   }
 
@@ -376,6 +397,7 @@
      채팅 내역이 사라지지 않게 한다. (서버 항목 우선) */
   const FEED_CACHE_KEY = "ai_office_feed_cache_v1";
   const FEED_CACHE_MAX = 300;
+  const FEED_CACHE_MESSAGE_CHARS = 1500;
 
   // 계정별로 따로 보관해 다른 계정으로 로그인해도 서로 섞이거나 덮어쓰지 않는다.
   function feedCacheKey() {
@@ -398,7 +420,19 @@
 
   function writeFeedCache(items) {
     try {
-      const rows = (items || []).filter((it) => it && it.id).slice(-FEED_CACHE_MAX);
+      // 12,000자 보고서 원문까지 그대로 캐시하면 저장 공간이 금방 찬다.
+      // 표시에 필요한 앞부분만 남겨 내역이 사라지지 않게 한다.
+      const slim = (it) => {
+        const msg = typeof it.message === "string" ? it.message : "";
+        if (msg.length <= FEED_CACHE_MESSAGE_CHARS) return it;
+        return Object.assign({}, it, {
+          message: msg.slice(0, FEED_CACHE_MESSAGE_CHARS) + " …",
+        });
+      };
+      const rows = (items || [])
+        .filter((it) => it && it.id)
+        .slice(-FEED_CACHE_MAX)
+        .map(slim);
       localStorage.setItem(
         feedCacheKey(),
         JSON.stringify({ v: 1, email: state.email || "", saved_at: new Date().toISOString(), items: rows })
@@ -591,22 +625,27 @@
     }
   }
 
-  function readLocalAttach(msgText) {
+  function readLocalAttach(itemId) {
+    if (!itemId) return null;
     try {
       const map = JSON.parse(localStorage.getItem("ai_office_attach_map") || "{}");
-      return map[msgText] || null;
+      return map[itemId] || null;
     } catch (e) {
       return null;
     }
   }
 
-  function saveLocalAttach(msgText, items) {
-    if (!items || !items.length) return;
+  function saveLocalAttach(itemId, items) {
+    if (!itemId || !items || !items.length) return;
     try {
       const map = JSON.parse(localStorage.getItem("ai_office_attach_map") || "{}");
-      map[msgText] = items.slice(0, 4);
+      map[itemId] = items.slice(0, 4).map((it) => ({
+        name: it.name,
+        dataUrl: it.dataUrl || null,
+        chars: it.chars || 0,
+      }));
       const keys = Object.keys(map);
-      if (keys.length > 20) delete map[keys[0]];
+      if (keys.length > 30) delete map[keys[0]];
       localStorage.setItem("ai_office_attach_map", JSON.stringify(map));
     } catch (e) { /* ignore */ }
   }
@@ -710,7 +749,7 @@
     return row;
   }
 
-  function bubble(personKey, text, timeStr) {
+  function bubble(personKey, text, timeStr, itemId) {
     const person = PEOPLE[personKey] || PEOPLE.muse;
     const isMe = person.side === "right";
     const row = el("div", `msg ${isMe ? "right" : "left"}`);
@@ -726,7 +765,7 @@
     if (!isMe) body.appendChild(el("div", "name", person.name));
     const wrap = el("div", "bubble-wrap");
     const bEl = el("div", `bubble ${personKey}`);
-    const localAtt = isMe ? readLocalAttach(text) : null;
+    const localAtt = isMe ? readLocalAttach(itemId) : null;
     if (localAtt && localAtt.length) {
       for (const att of localAtt) {
         if (att.dataUrl) {
@@ -736,7 +775,8 @@
           im.className = "bubble-img";
           bEl.appendChild(im);
         } else if (att.name) {
-          bEl.appendChild(el("div", "bubble-file", `📎 ${att.name}`));
+          const size = att.chars ? ` · ${Number(att.chars).toLocaleString()}자` : "";
+          bEl.appendChild(el("div", "bubble-file", `📎 ${att.name}${size}`));
         }
       }
     }
@@ -774,14 +814,14 @@
         lastDay = day;
       }
 
-      block.appendChild(bubble("me", threadTopic(items), fmtTime(first.created_at)));
+      block.appendChild(bubble("me", threadTopic(items), fmtTime(first.created_at), first.id));
       ackIds.add(first.id);
 
       const meeting = (first.max_turns || 1) > 1;
       if (!meeting) {
         const it = items[0];
         if (it.reply) {
-          block.appendChild(bubble(personOf(it.source), it.reply, fmtTime(it.replied_at)));
+          block.appendChild(bubble(personOf(it.source), it.reply, fmtTime(it.replied_at), it.id));
           ackIds.add(it.id);
         } else {
           block.appendChild(typingBubble(personOf(it.source), it, items));
@@ -796,7 +836,7 @@
             );
           }
           if (it.reply) {
-            block.appendChild(bubble(who, it.reply, fmtTime(it.replied_at)));
+            block.appendChild(bubble(who, it.reply, fmtTime(it.replied_at), it.id));
             ackIds.add(it.id);
           } else {
             block.appendChild(typingBubble(who, it, items));
@@ -848,23 +888,38 @@
       if (who === "pickle") return `네, '${topic}' 건 확인했어요!\n바로 실행하실 수 있게 일정이랑 체크리스트 정리해 드릴게요. 추가로 맞춰야 할 조건 있으시면 말씀해 주세요.`;
     }
 
+    if (isFinal) {
+      return demoFinalReport(topic);
+    }
+
     if (who === "muse") {
       if (turn === 1) {
-        return `[기획 & 콘셉트 방향]\n'${topic}' 건에 대해 핵심 기획 방향을 제시합니다.\n1. 타겟 사용자의 직관적인 공감을 이끌어내는 핵심 키워드 도출\n2. 불필요한 단계를 줄이고 전달력을 극대화하는 구성\n\n실행 타당성과 수치 측면은 닷츠가 검증해 주세요.`;
+        return `[1라운드 · 기획 & 콘텐츠]\n'${topic}' 건의 요청은 "지금 성과를 다음 달 콘텐츠로 어떻게 이어갈지"입니다.\n1) 잘 된 유입 경로를 그대로 재사용하는 구성이 우선입니다.\n2) 정보형(Q&A)과 신뢰형(후기·과정)을 섞어야 이탈이 줄어듭니다.\n3) 디자인은 첫 3초에 핵심 문장이 보이게 잡는 편이 좋습니다.\n닷츠는 어떤 지표로 효과를 판단할지 짚어 주세요.`;
       }
-      return `닷츠의 검증과 피클의 일정 플랜을 반영해 기획 디테일을 보완했습니다.\n사용자가 체감하는 가치를 전면에 배치하고 톤앤매너를 깔끔하게 정돈했습니다.`;
+      return `[2라운드 · 반론과 수정안]\n닷츠가 지적한 표본 부족은 인정합니다. 재사용 구성을 유지하되, 신규 시리즈는 2편만 먼저 만들어 반응을 보고 늘리는 쪽으로 수정안을 냅니다. 피클의 일정안(주 1편)에 맞춰 촬영 분량도 줄이면 디자인 품질은 오히려 올라갑니다.`;
     } else if (who === "dot") {
-      if (isFinal) {
-        return `[실행 & 데이터 최종 검증]\n전체 논의를 종합한 실행 결론입니다.\n- 기술 타당성: 즉시 실행 가능\n- 리스크 관리: 단계별 분할 투입으로 비용 통제\n피클의 액션 플랜 1단계부터 착수하시면 됩니다.`;
-      }
-      return `[실행 타당성 & 수치 검증]\n뮤즈의 기획안을 리소스·수치 관점에서 검토했습니다.\n초기 세팅 공수를 줄이고 핵심 기능 위주로 빠르게 테스트하는 편이 유리합니다. 세부 일정은 피클이 이어받아 주세요.`;
+      return `[${turn <= 3 ? "1라운드 · 수치 검증" : "2라운드 · 검증 반론"}]\n뮤즈의 구성안은 방향은 맞지만 판단 근거가 부족합니다.\n콘텐츠별로 노출·클릭·시청 지속률을 같은 기간으로 비교해야 하고, 1편당 제작 공수 대비 유입으로 계산해야 합니다.\n측정은 2주 단위로 끊고, 기준 미달이면 다음 편을 바꾸는 규칙을 미리 정해 두는 편이 안전합니다.`;
     } else if (who === "pickle") {
-      if (isFinal) {
-        return `[최종 실행 플랜 & 결론]\n3자 회의를 통해 도출된 실행 체크리스트입니다.\n\n1. 핵심 기획안 및 디자인 확정 (뮤즈)\n2. 비용 및 리스크 한도 기준 적용 (닷츠)\n3. 1차 적용 후 실시간 모니터링 및 피드백 반영\n\n제가 곁에서 일정과 진행 상황을 꼼꼼히 챙기겠습니다!`;
-      }
-      return `[실무 일정 & 액션 플랜]\n뮤즈의 기획과 닷츠의 검증을 바탕으로 일정을 조율했습니다.\n1단계 세팅 테스트 → 2단계 적용 → 3단계 최적화 순으로 진행하면 됩니다. 뮤즈, 보완할 부분 있으면 말씀해 주세요.`;
+      return `[${turn <= 3 ? "1라운드 · 실행 계획" : "2라운드 · 현실 제약"}]\n일정은 주 1편, 촬영은 격주 2편 묶음으로 잡으면 제작 부담이 줄어듭니다.\n비용은 외주 편집 기준으로 1편당 단가를 먼저 확인하고, 3편 예산을 넘지 않게 상한을 두는 게 좋습니다.\n공수 대비 효과가 낮은 형식은 다음 달 과감히 빼는 조건을 붙입니다.`;
     }
     return `'${topic}' 건 검토 완료했습니다.`;
+  }
+
+  function demoFinalReport(topic) {
+    return [
+      "[1. 최종 결론]",
+      `'${topic}' 건은 새로 만들기보다 이미 반응이 나온 형식을 반복하면서 주 1편 속도를 지키는 쪽으로 정리했습니다.`,
+      "",
+      "[2. 쟁점별 의견 및 합의]",
+      "- 형식: 뮤즈는 재사용 구성을, 닷츠는 지표 비교를 요구했습니다. 모두 '작게 먼저 검증'에 합의했습니다.",
+      "- 일정·비용: 피클의 주 1편안을 기준으로 하고, 편집 단가는 외주 견적 확인 후 확정하기로 했습니다.",
+      "- 이견 유지: 신규 시리즈 편수를 두고 의견이 갈려, 2편 먼저 제작하는 것으로 절충했습니다.",
+      "",
+      "[3. 바로 실행할 제안]",
+      "- 1) 이번 주: 재사용 형식 2편 기획·촬영 — 담당·마감 확정",
+      "- 2) 2주 뒤: 노출·클릭·지속률 비교 후 다음 2편 방향 결정",
+      "- 3) 3편 예산 상한을 먼저 정하고 편집 단가 확인",
+    ].join("\n");
   }
 
   async function checkAutoReply() {
@@ -959,7 +1014,11 @@
           im.alt = f.name;
           chip.appendChild(im);
         }
-        chip.appendChild(el("span", "", f.name));
+        let label = f.name;
+        if (f.kind === "text") {
+          label += f.text ? ` · ${f.chars.toLocaleString()}자 내용 포함` : " · 내용을 읽지 못함";
+        }
+        chip.appendChild(el("span", "", label));
         const rm = el("button", "", "×");
         rm.type = "button";
         rm.addEventListener("click", () => {
@@ -974,7 +1033,7 @@
     function readThumb(file) {
       return new Promise((resolve) => {
         if (!file.type || !file.type.startsWith("image/")) {
-          resolve({ name: file.name, dataUrl: null });
+          resolve({ kind: "file", name: file.name, dataUrl: null });
           return;
         }
         const reader = new FileReader();
@@ -991,14 +1050,80 @@
             canvas.width = w;
             canvas.height = h;
             canvas.getContext("2d").drawImage(img, 0, 0, w, h);
-            resolve({ name: file.name, dataUrl: canvas.toDataURL("image/jpeg", 0.78) });
+            resolve({ kind: "image", name: file.name, dataUrl: canvas.toDataURL("image/jpeg", 0.78) });
           };
-          img.onerror = () => resolve({ name: file.name, dataUrl: null });
+          img.onerror = () => resolve({ kind: "image", name: file.name, dataUrl: null });
           img.src = reader.result;
         };
-        reader.onerror = () => resolve({ name: file.name, dataUrl: null });
+        reader.onerror = () => resolve({ kind: "image", name: file.name, dataUrl: null });
         reader.readAsDataURL(file);
       });
+    }
+
+    /* 텍스트 기반 파일(.txt .md .csv .json .log 등)은 내용을 읽어 회의 본문에 싣는다.
+       세 AI가 같은 보고서 원문을 보고 토론할 수 있게 하는 것이 목적이다. */
+    function isTextFile(file) {
+      const ext = (String(file.name || "").split(".").pop() || "").toLowerCase();
+      if (TEXT_EXTENSIONS.has(ext)) return true;
+      const type = String(file.type || "").toLowerCase();
+      return type.startsWith("text/") || type === "application/json";
+    }
+
+    function decodeText(buffer) {
+      let text = "";
+      try { text = new TextDecoder("utf-8").decode(buffer); } catch (e) { text = ""; }
+      const broken = (text.match(/\uFFFD/g) || []).length;
+      if (broken > 0) {
+        // 예전 한글 문서(CP949)에서 온 파일이면 euc-kr로 다시 읽는다.
+        try {
+          const alt = new TextDecoder("euc-kr").decode(buffer);
+          if ((alt.match(/\uFFFD/g) || []).length < broken) text = alt;
+        } catch (e) { /* ignore */ }
+      }
+      return text;
+    }
+
+    function readTextFile(file) {
+      return new Promise((resolve) => {
+        if (file.size > MAX_TEXT_FILE_BYTES) {
+          resolve({ kind: "text", name: file.name, text: null, chars: 0, tooBig: true });
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          const text = decodeText(reader.result).replace(/\r\n/g, "\n").trim();
+          resolve({ kind: "text", name: file.name, text, chars: text.length });
+        };
+        reader.onerror = () =>
+          resolve({ kind: "text", name: file.name, text: null, chars: 0, error: true });
+        reader.readAsArrayBuffer(file);
+      });
+    }
+
+    function readAttachment(file) {
+      return isTextFile(file) ? readTextFile(file) : readThumb(file);
+    }
+
+    function buildFileBlocks() {
+      let budget = FILE_CONTENT_BUDGET;
+      const blocks = [];
+      const notes = [];
+      for (const f of roomFiles) {
+        if (f.kind !== "text") continue;
+        if (!f.text) {
+          notes.push(`[파일: ${f.name} · 내용을 읽지 못해 이름만 전달]`);
+          continue;
+        }
+        let body = f.text;
+        let cut = "";
+        if (body.length > budget) {
+          body = body.slice(0, Math.max(0, budget));
+          cut = `\n…(분량 제한으로 이하 생략, 전체 ${f.chars.toLocaleString()}자)`;
+        }
+        budget -= Math.min(f.chars, budget);
+        blocks.push(`[첨부 파일: ${f.name} · ${f.chars.toLocaleString()}자]\n"""\n${body}${cut}\n"""`);
+      }
+      return { text: blocks.join("\n\n"), notes: notes.join(" ") };
     }
 
     roomPlus.addEventListener("click", () => {
@@ -1008,7 +1133,7 @@
 
     roomFile.addEventListener("change", async () => {
       const picked = Array.from(roomFile.files || []).slice(0, 4);
-      for (const f of picked) roomFiles.push(await readThumb(f));
+      for (const f of picked) roomFiles.push(await readAttachment(f));
       renderRoomAttach();
     });
 
@@ -1019,18 +1144,31 @@
         roomInput.focus();
         return;
       }
-      const tags = roomFiles.map((f) => `[${f.dataUrl ? "사진" : "파일"}: ${f.name}]`).join(" ");
-      const fullMsg = [rawText, tags].filter(Boolean).join("\n");
+      const { text: fileBlocks, notes } = buildFileBlocks();
+      const tags = roomFiles
+        .filter((f) => f.kind !== "text")
+        .map((f) => (f.dataUrl ? `[사진: ${f.name}]` : `[파일: ${f.name}]`))
+        .join(" ");
+      const fullMsg = [rawText, notes, fileBlocks, tags].filter(Boolean).join("\n\n");
+      if (fullMsg.length > MAX_MESSAGE_CHARS) {
+        alert(
+          `메시지가 너무 깁니다(${fullMsg.length.toLocaleString()}자). ` +
+          `최대 ${MAX_MESSAGE_CHARS.toLocaleString()}자까지 보낼 수 있어요.\n` +
+          "텍스트 파일은 앞부분만 넣거나, 파일을 나눠서 보내 주세요."
+        );
+        return;
+      }
       const savedAtt = roomFiles.slice();
 
       roomSend.disabled = true;
       state.sending = true;
       try {
-        saveLocalAttach(fullMsg, savedAtt);
         const payload = state.activeRoom === "group"
           ? { message: fullMsg, meeting_turns: state.turns }
           : { message: fullMsg, meeting_turns: 1, target: state.activeRoom };
-        await api("/api/muse-chat/send", { method: "POST", body: payload });
+        const resp = await api("/api/muse-chat/send", { method: "POST", body: payload });
+        const itemId = resp && resp.item && resp.item.id;
+        saveLocalAttach(itemId, savedAtt);
         roomInput.value = "";
         roomInput.style.height = "auto";
         roomFiles = [];
