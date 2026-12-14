@@ -377,9 +377,14 @@
   const FEED_CACHE_KEY = "ai_office_feed_cache_v1";
   const FEED_CACHE_MAX = 300;
 
+  // 계정별로 따로 보관해 다른 계정으로 로그인해도 서로 섞이거나 덮어쓰지 않는다.
+  function feedCacheKey() {
+    return FEED_CACHE_KEY + (state.email ? `:${String(state.email).toLowerCase()}` : "");
+  }
+
   function readFeedCache() {
     try {
-      const raw = localStorage.getItem(FEED_CACHE_KEY);
+      const raw = localStorage.getItem(feedCacheKey());
       if (!raw) return [];
       const data = JSON.parse(raw);
       if (!data || typeof data !== "object") return [];
@@ -395,7 +400,7 @@
     try {
       const rows = (items || []).filter((it) => it && it.id).slice(-FEED_CACHE_MAX);
       localStorage.setItem(
-        FEED_CACHE_KEY,
+        feedCacheKey(),
         JSON.stringify({ v: 1, email: state.email || "", saved_at: new Date().toISOString(), items: rows })
       );
     } catch (err) { /* 저장 공간 부족 등은 무시 */ }
