@@ -44,11 +44,18 @@
     filter: "ai_office_chat_filter",
   };
 
-  // 2라운드 상호 토론 + 최종 보고서 구조에서 기본 회의 턴은 6턴이다.
+  // 3턴(빠른 결론) · 6턴(개선안) · 9턴(완성안) · 30턴(심층 분석) 중 기본은 6턴이다.
   const DEFAULT_TURNS = 6;
   // 무한모드(∞): 서버 안전 상한(30턴)까지만 돌고 자동 종료된다.
   const INFINITE_TURNS = 30;
   const TURN_CHOICES = [3, 6, 9, INFINITE_TURNS];
+  // 턴 버튼에 보일 용도와 예상 소요 시간(분). 서버 통계(/api/muse-chat/stats)가 오면 그 값으로 바뀐다.
+  const TURN_MODE = {
+    3: { use: "빠른 결론", minutes: 5 },
+    6: { use: "개선안", minutes: 9 },
+    9: { use: "완성안", minutes: 14 },
+    [INFINITE_TURNS]: { use: "심층 분석", minutes: 45 },
+  };
   // 회의 첫 발언자(서버 SendRequest.start_with와 같은 값). 기본은 메타 뮤즈.
   const DEFAULT_START_WITH = "agent-room";
   const START_CHOICES = ["agent-room", "dot", "pickle"];
@@ -70,6 +77,7 @@
     filter: "all",        // all | group | dm
     activeRoom: null,     // null | group | duo | dot | pickle | muse
     turns: DEFAULT_TURNS,
+    turnEta: {},         // 턴 수 → 예상 소요 시간(분). 서버 통계로 채운다.
     startWith: DEFAULT_START_WITH,
     autoReply: false,
     feed: [],
@@ -78,6 +86,7 @@
     acking: false,
     pendingMeetingId: null,
     stopping: false,
+    confirming: false,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -192,6 +201,7 @@
     }
     applyPrefs();
     startPolling();
+    loadTurnStats();
   }
 
   async function initLogin() {
@@ -316,6 +326,51 @@
     });
     if ($("toggle-auto")) {
       $("toggle-auto").classList.toggle("active", state.autoReply);
+    }
+    applyTurnEtas();
+  }
+
+  /* ---------------------------------------------------- 턴 모드·예상 소요 시간 */
+  function formatMinutes(total) {
+    const minutes = Math.max(1, Math.round(Number(total) || 0));
+    if (minutes < 60) return `약 ${minutes}분`;
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return rest ? `약 ${hours}시간 ${rest}분` : `약 ${hours}시간`;
+  }
+
+  function turnMinutes(turns) {
+    const known = Number(state.turnEta[turns]);
+    if (known > 0) return known;
+    const meta = TURN_MODE[turns];
+    return meta ? meta.minutes : 5;
+  }
+
+  // 4개 턴 버튼의 '약 ○분'을 최신 값으로 맞춘다(버튼 크기는 CSS가 네 개를 똑같이 잡는다).
+  function applyTurnEtas() {
+    document.querySelectorAll(".turn-pill").forEach((b) => {
+      const turns = Number(b.dataset.turns);
+      const eta = b.querySelector(".turn-eta");
+      if (eta) eta.textContent = formatMinutes(turnMinutes(turns));
+    });
+  }
+
+  // 최근 완료 회의로 계산한 모드별 평균 소요 시간을 받아 온다.
+  // 기록이 없거나 서버가 예전 버전이면 기본 추정치를 그대로 둔다.
+  async function loadTurnStats() {
+    if (!state.token) return;
+    try {
+      const data = await api("/api/muse-chat/stats");
+      const map = {};
+      for (const row of (data && data.modes) || []) {
+        const turns = Number(row && row.turns);
+        const minutes = Number(row && row.estimated_minutes);
+        if (turns > 0 && minutes > 0) map[turns] = minutes;
+      }
+      state.turnEta = map;
+      applyTurnEtas();
+    } catch (err) {
+      /* 통계를 못 받아도 기본 추정치로 동작한다 */
     }
   }
 
@@ -802,6 +857,38 @@
   function closeReplyModal() {
     modalTargetItem = null;
     if ($("reply-modal")) $("reply-modal").hidden = true;
+  }
+
+  /* 시작 전 확인창(30턴처럼 오래 걸리는 회의). 확인을 누르면 true, 취소면 false. */
+  function askConfirm({ title, text, okLabel = "시작", cancelLabel = "취소" }) {
+    const modal = $("confirm-modal");
+    if (!modal) return Promise.resolve(window.confirm(`${title}\n\n${text}`));
+    $("confirm-title").textContent = title;
+    $("confirm-text").textContent = text;
+    $("confirm-ok").textContent = okLabel;
+    $("confirm-cancel").textContent = cancelLabel;
+    modal.hidden = false;
+    return new Promise((resolve) => {
+      const finish = (value) => {
+        modal.hidden = true;
+        $("confirm-ok").removeEventListener("click", onOk);
+        $("confirm-cancel").removeEventListener("click", onCancel);
+        $("confirm-close").removeEventListener("click", onCancel);
+        modal.removeEventListener("click", onBackdrop);
+        document.removeEventListener("keydown", onKey);
+        resolve(value);
+      };
+      const onOk = () => finish(true);
+      const onCancel = () => finish(false);
+      const onBackdrop = (event) => { if (event.target === modal) finish(false); };
+      const onKey = (event) => { if (event.key === "Escape") finish(false); };
+      $("confirm-ok").addEventListener("click", onOk);
+      $("confirm-cancel").addEventListener("click", onCancel);
+      $("confirm-close").addEventListener("click", onCancel);
+      modal.addEventListener("click", onBackdrop);
+      document.addEventListener("keydown", onKey);
+      setTimeout(() => $("confirm-ok").focus(), 40);
+    });
   }
 
   function typingBubble(personKey, item, threadItems) {
@@ -1319,7 +1406,7 @@
     });
 
     async function sendFromRoom() {
-      if (!state.token || state.sending) return;
+      if (!state.token || state.sending || state.confirming) return;
       const rawText = roomInput.value.trim();
       if (!rawText && !roomFiles.length) {
         roomInput.focus();
@@ -1340,12 +1427,23 @@
         return;
       }
       const savedAtt = roomFiles.slice();
+      const infinite = state.turns >= INFINITE_TURNS;
+      const isMeetingRoom = MEETING_ROOMS.includes(state.activeRoom);
+      // 30턴(∞ 무한)은 바로 시작하지 않고 예상 시간을 보여 주고 한 번 확인한다.
+      if (isMeetingRoom && infinite) {
+        state.confirming = true;
+        const ok = await askConfirm({
+          title: "30턴 심층 분석",
+          text: `30턴 심층 분석은 시간이 오래 걸릴 수 있어요(${formatMinutes(turnMinutes(INFINITE_TURNS))} 예상). 시작할까요?`,
+          okLabel: "시작",
+        });
+        state.confirming = false;
+        if (!ok) return;
+      }
 
       roomSend.disabled = true;
       state.sending = true;
       try {
-        const infinite = state.turns >= INFINITE_TURNS;
-        const isMeetingRoom = MEETING_ROOMS.includes(state.activeRoom);
         let payload;
         if (isMeetingRoom) {
           const startWith = roomStartWith(state.activeRoom);

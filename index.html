@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icon-192.png" />
 <link rel="icon" type="image/png" href="icon-192.png" />
 <title>AI 비서실 · 카톡형 3자 회의</title>
-<link rel="stylesheet" href="styles.css?v=20261214-10" />
+<link rel="stylesheet" href="styles.css?v=20261218-1" />
 </head>
 <body>
 
@@ -165,12 +165,6 @@
       <span id="room-count" class="room-count">3</span>
     </div>
     <div class="room-top-right">
-      <div id="room-turns-wrap" class="room-turns-wrap">
-        <button class="turn-pill" data-turns="3">3턴</button>
-        <button class="turn-pill active" data-turns="6">6턴</button>
-        <button class="turn-pill" data-turns="9">9턴</button>
-        <button class="turn-pill turn-pill-inf" data-turns="30" title="무한모드: 최대 30턴까지 이어서 진행">∞ 무한</button>
-      </div>
       <div id="room-start-wrap" class="room-start-wrap" title="회의 첫 발언자 (메시지에 '닷츠부터'처럼 쓰면 그쪽이 우선)">
         <span class="room-start-label">시작</span>
         <select id="room-start-with" class="room-start-select" aria-label="회의 첫 발언자">
@@ -183,11 +177,50 @@
     </div>
   </header>
 
+  <!-- 회의 모드 선택: 3 · 6 · 9 · 30턴 (네 버튼 크기는 같고 용도·예상 시간만 다르다) -->
+  <div id="room-turns-wrap" class="room-turns-bar" hidden>
+    <button class="turn-pill" data-turns="3" type="button">
+      <span class="turn-name">3턴</span>
+      <span class="turn-use">빠른 결론</span>
+      <span class="turn-eta">약 5분</span>
+    </button>
+    <button class="turn-pill active" data-turns="6" type="button">
+      <span class="turn-name">6턴</span>
+      <span class="turn-use">개선안</span>
+      <span class="turn-eta">약 9분</span>
+    </button>
+    <button class="turn-pill" data-turns="9" type="button">
+      <span class="turn-name">9턴</span>
+      <span class="turn-use">완성안</span>
+      <span class="turn-eta">약 14분</span>
+    </button>
+    <button class="turn-pill turn-pill-inf" data-turns="30" type="button" title="∞ 무한모드: 최대 30턴까지 이어서 진행 (시작 전에 한 번 더 확인합니다)">
+      <span class="turn-name">∞ 30턴</span>
+      <span class="turn-use">심층 분석</span>
+      <span class="turn-eta">약 45분</span>
+    </button>
+  </div>
+
   <div id="room-banner" class="room-banner">
     <img src="hero.jpg" alt="AI 비서실" style="width:100%;max-height:110px;object-fit:contain;display:block;" />
   </div>
 
   <div id="room-feed" class="room-feed" aria-live="polite"></div>
+
+  <!-- 시작 전 확인창(30턴 심층 분석처럼 오래 걸리는 회의) -->
+  <div id="confirm-modal" class="reply-modal" hidden>
+    <div class="reply-sheet confirm-sheet" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <div class="reply-sheet-head">
+        <span id="confirm-title" class="reply-sheet-title">시작할까요?</span>
+        <button id="confirm-close" type="button" class="reply-sheet-close" aria-label="닫기">×</button>
+      </div>
+      <p id="confirm-text" class="confirm-text"></p>
+      <div class="reply-sheet-actions">
+        <button id="confirm-cancel" type="button" class="reply-btn ghost">취소</button>
+        <button id="confirm-ok" type="button" class="reply-btn primary">시작</button>
+      </div>
+    </div>
+  </div>
 
   <!-- 수동 답변 붙여넣기 모달 -->
   <div id="reply-modal" class="reply-modal" hidden>
@@ -219,7 +252,7 @@
   </div>
 </section>
 
-<script src="config.js?v=20261214-10"></script>
-<script src="app.js?v=20261214-10"></script>
+<script src="config.js?v=20261218-1"></script>
+<script src="app.js?v=20261218-1"></script>
 </body>
 </html>
