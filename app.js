@@ -333,10 +333,12 @@
   /* ---------------------------------------------------- 턴 모드·예상 소요 시간 */
   function formatMinutes(total) {
     const minutes = Math.max(1, Math.round(Number(total) || 0));
-    if (minutes < 60) return `약 ${minutes}분`;
+    // 숫자와 단위 사이에서 줄이 끊기지 않게 붙임표 없는 공백(NBSP)을 쓴다.
+    const nb = "\u00A0";
+    if (minutes < 60) return `약${nb}${minutes}분`;
     const hours = Math.floor(minutes / 60);
     const rest = minutes % 60;
-    return rest ? `약 ${hours}시간 ${rest}분` : `약 ${hours}시간`;
+    return rest ? `약${nb}${hours}시간${nb}${rest}분` : `약${nb}${hours}시간`;
   }
 
   function turnMinutes(turns) {
