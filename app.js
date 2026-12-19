@@ -81,6 +81,9 @@
     startWith: DEFAULT_START_WITH,
     autoReply: false,
     feed: [],
+    feedLoaded: false,   // 서버 피드를 한 번이라도 받았는지
+    roomRestorePending: false, // 방에 들어온 첫 렌더에서 마지막 읽은 위치를 복원할 차례인지
+    renderingFeed: false,      // renderRoom이 피드를 다시 그리는 중(스크롤 저장 잠시 멈춤)
     timer: null,
     sending: false,
     acking: false,
@@ -96,6 +99,8 @@
     if (text !== undefined) node.textContent = text;
     return node;
   };
+  // 방 상단 배너는 renderRoom이 피드 맨 앞으로 옮겨 놓으므로 미리 잡아 둔다.
+  const roomBannerEl = $("room-banner");
 
   /* ------------------------------------------------------------ 세션/요청 */
   function readSession() {
@@ -125,6 +130,8 @@
     state.token = null;
     state.email = null;
     state.feed = [];
+    state.feedLoaded = false;
+    state.roomRestorePending = false;
   }
 
   async function api(path, options = {}) {
@@ -192,6 +199,8 @@
   function showMain() {
     $("login-screen").hidden = true;
     if ($("me-email")) $("me-email").textContent = state.email || "로그인됨";
+    // 새로고침·재접속 뒤에는 history.state에 남아 있는 방으로 바로 돌아간다.
+    restoreRoomFromHistory();
     if (state.activeRoom) {
       $("main-screen").hidden = true;
       $("room-screen").hidden = false;
@@ -202,6 +211,15 @@
     applyPrefs();
     startPolling();
     loadTurnStats();
+  }
+
+  function restoreRoomFromHistory() {
+    if (state.activeRoom) return;
+    let roomId = null;
+    try {
+      roomId = history.state && history.state.room;
+    } catch (err) { roomId = null; }
+    if (roomId && Object.prototype.hasOwnProperty.call(ROOM_META, roomId)) openRoom(roomId, true);
   }
 
   async function initLogin() {
@@ -269,6 +287,7 @@
     if (window.google && window.google.accounts && window.google.accounts.id) {
       window.google.accounts.id.disableAutoSelect();
     }
+    flushRoomPos();
     state.activeRoom = null;
     clearSession();
     showLogin("");
@@ -431,7 +450,10 @@
   }
 
   function openRoom(roomId, fromHistory = false) {
+    if (state.activeRoom && state.activeRoom !== roomId) flushRoomPos();
     state.activeRoom = roomId;
+    // 방에 들어오면 저장해 둔 마지막 읽은 위치를 복원한다(기록이 없을 때만 맨 아래).
+    state.roomRestorePending = true;
     markRoomRead(roomId);
     if (!fromHistory && (!history.state || history.state.room !== roomId)) {
       try {
@@ -449,9 +471,8 @@
     $("room-banner").hidden = !isMeetingRoom;
     $("main-screen").hidden = true;
     $("room-screen").hidden = false;
+    try { window.scrollTo(0, 0); } catch (err) {}
     renderRoom();
-    const feed = $("room-feed");
-    if (feed) feed.scrollTop = feed.scrollHeight;
   }
 
   function roomStartChoices(roomId) {
@@ -484,6 +505,8 @@
       history.back();
       return;
     }
+    flushRoomPos();
+    state.roomRestorePending = false;
     state.activeRoom = null;
     $("room-screen").hidden = true;
     $("main-screen").hidden = false;
@@ -583,9 +606,148 @@
     return out;
   }
 
+  /* ------------------------------------------- 대화방 마지막 읽은 위치(방별)
+     방에 들어갈 때마다 맨 위가 아니라, 그 방에서 마지막으로 보고 있던
+     메시지(기준 메시지 ID + 화면 안 위치)부터 다시 보이게 한다.
+     메시지가 추가되거나 높이가 바뀌어도 기준 메시지를 찾아 같은 자리에 둔다. */
+  const ROOM_POS_KEY = "ai_office_room_pos_v1";
+  const ROOM_BOTTOM_PX = 90; // 맨 아래 근처(이 안이면 최신 메시지를 따라간다)
+
+  // 계정별로 따로 보관해 다른 계정으로 로그인해도 서로 섞이지 않는다.
+  function roomPosKey() {
+    return ROOM_POS_KEY + (state.email ? `:${String(state.email).toLowerCase()}` : "");
+  }
+
+  function loadRoomPosMap() {
+    try {
+      const raw = localStorage.getItem(roomPosKey());
+      const data = raw ? JSON.parse(raw) : null;
+      return data && typeof data === "object" ? data : {};
+    } catch (err) {
+      return {};
+    }
+  }
+
+  function saveRoomPosMap(map) {
+    try {
+      localStorage.setItem(roomPosKey(), JSON.stringify(map));
+    } catch (err) { /* 저장 공간 부족 등은 무시 */ }
+  }
+
+  function loadRoomPos(roomId) {
+    if (!roomId) return null;
+    const rec = loadRoomPosMap()[roomId];
+    if (!rec || typeof rec !== "object") return null;
+    const id = rec.id === undefined || rec.id === null ? null : String(rec.id);
+    const offset = Number(rec.offset);
+    const scrollTop = Number(rec.scrollTop);
+    if (id === null && !Number.isFinite(scrollTop)) return null;
+    return {
+      id,
+      offset: Number.isFinite(offset) ? offset : 0,
+      scrollTop: Number.isFinite(scrollTop) ? scrollTop : 0,
+      atBottom: !!rec.atBottom,
+      saved_at: rec.saved_at || null,
+    };
+  }
+
+  function writeRoomPos(roomId, pos) {
+    if (!roomId || !pos) return;
+    const map = loadRoomPosMap();
+    map[roomId] = pos;
+    saveRoomPosMap(map);
+  }
+
+  // 피드에 보이는 첫 메시지(기준 메시지)와, 피드 위쪽 끝에서 떨어진 거리를 고른다.
+  function pickRoomAnchor(entries, feedTop) {
+    let visible = null;
+    for (const entry of entries) {
+      if (entry.bottom > feedTop + 1) { visible = entry; break; }
+    }
+    if (!visible && entries.length) visible = entries[entries.length - 1];
+    if (!visible) return null;
+    return { id: visible.id, offset: Math.round(visible.top - feedTop) };
+  }
+
+  // 피드 안의 메시지 요소들([data-item-id])의 화면 좌표를 모은다.
+  function roomFeedEntries(feed) {
+    const feedTop = feed.getBoundingClientRect().top;
+    const entries = [];
+    const nodes = feed.querySelectorAll("[data-item-id]");
+    for (const node of nodes) {
+      const rect = node.getBoundingClientRect();
+      const id = node.dataset ? node.dataset.itemId : (node.getAttribute ? node.getAttribute("data-item-id") : null);
+      if (!id) continue;
+      entries.push({ id, top: rect.top, bottom: rect.bottom });
+    }
+    return { feedTop, entries };
+  }
+
+  function captureRoomPos(roomId) {
+    const feed = $("room-feed");
+    if (!feed || !roomId) return null;
+    const { feedTop, entries } = roomFeedEntries(feed);
+    if (!entries.length) return null;
+    const maxScroll = Math.max(0, feed.scrollHeight - feed.clientHeight);
+    const anchor = pickRoomAnchor(entries, feedTop);
+    return {
+      id: anchor ? anchor.id : null,
+      offset: anchor ? anchor.offset : 0,
+      scrollTop: Math.round(feed.scrollTop),
+      atBottom: maxScroll - feed.scrollTop < ROOM_BOTTOM_PX,
+      saved_at: Date.now(),
+    };
+  }
+
+  // 저장한 기준 메시지를 찾아 같은 화면 위치로 되돌린다.
+  // 기준 메시지가 사라졌으면 저장해 둔 scrollTop으로, 그것도 없으면 맨 아래로.
+  function applyRoomPos(feed, pos) {
+    if (!feed) return;
+    const maxScroll = Math.max(0, feed.scrollHeight - feed.clientHeight);
+    if (!pos) {
+      feed.scrollTop = maxScroll;
+      return;
+    }
+    if (pos.id) {
+      const { feedTop, entries } = roomFeedEntries(feed);
+      const match = entries.find((entry) => entry.id === pos.id);
+      if (match) {
+        const target = feed.scrollTop + (match.top - feedTop) - (Number(pos.offset) || 0);
+        feed.scrollTop = Math.max(0, Math.min(maxScroll, Math.round(target)));
+        return;
+      }
+    }
+    if (Number.isFinite(Number(pos.scrollTop))) {
+      feed.scrollTop = Math.max(0, Math.min(maxScroll, Math.round(Number(pos.scrollTop))));
+      return;
+    }
+    feed.scrollTop = maxScroll;
+  }
+
+  let roomPosTimer = null;
+
+  function flushRoomPos() {
+    if (roomPosTimer) { clearTimeout(roomPosTimer); roomPosTimer = null; }
+    if (!state.activeRoom || state.renderingFeed) return;
+    const pos = captureRoomPos(state.activeRoom);
+    if (pos) writeRoomPos(state.activeRoom, pos);
+  }
+
+  function scheduleRoomPosSave() {
+    if (!state.activeRoom || state.renderingFeed) return;
+    if (roomPosTimer) clearTimeout(roomPosTimer);
+    roomPosTimer = setTimeout(() => {
+      roomPosTimer = null;
+      if (!state.activeRoom || state.renderingFeed) return;
+      const pos = captureRoomPos(state.activeRoom);
+      if (pos) writeRoomPos(state.activeRoom, pos);
+    }, 160);
+  }
+
   async function refresh() {
     const data = await api("/api/agent-chat/feed?limit=150");
     state.feed = mergeFeed(data.items || []);
+    state.feedLoaded = true;
     render();
     checkAutoReply();
   }
@@ -930,6 +1092,7 @@
     }
 
     row.appendChild(body);
+    if (item && item.id) row.dataset.itemId = String(item.id);
     return row;
   }
 
@@ -994,7 +1157,7 @@
     }
   }
 
-  function bubble(personKey, text, timeStr, itemId) {
+  function bubble(personKey, text, timeStr, itemId, domKey) {
     const person = PEOPLE[personKey] || PEOPLE.muse;
     const isMe = person.side === "right";
     const row = el("div", `msg ${isMe ? "right" : "left"}`);
@@ -1030,6 +1193,8 @@
     if (timeStr) wrap.appendChild(el("span", "msg-time", timeStr));
     body.appendChild(wrap);
     row.appendChild(body);
+    // 마지막 읽은 위치를 기준 메시지 단위로 저장할 수 있게 요소 id를 붙인다.
+    if (domKey) row.dataset.itemId = String(domKey);
     return row;
   }
 
@@ -1037,18 +1202,38 @@
     if (!state.activeRoom) return;
     renderRoomStatus();
     const feed = $("room-feed");
-    const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 90;
+    if (!feed) return;
+
+    const restoring = state.roomRestorePending;
+    // 폴링으로 다시 그리기 전에 지금 보고 있던 자리를 기억해 둔다.
+    let keep = null;
+    if (!restoring && feed.querySelector("[data-item-id]")) {
+      keep = captureRoomPos(state.activeRoom);
+    }
+
     const threads = groupThreads(state.feed).filter((th) => roomOfThread(th) === state.activeRoom);
     const ackIds = new Set();
 
+    state.renderingFeed = true;
     feed.innerHTML = "";
+    // 회의실 배너는 피드 맨 위에 두어 메시지와 함께 스크롤되게 한다.
+    if (roomBannerEl) feed.appendChild(roomBannerEl);
+
     if (!threads.length) {
+      if (!state.feedLoaded) {
+        // 첫 동기화를 기다리는 중에는 복원 표시를 남겨 둔다.
+        feed.appendChild(el("p", "empty", "불러오는 중…"));
+        requestAnimationFrame(() => { state.renderingFeed = false; });
+        return;
+      }
+      state.roomRestorePending = false;
       const empty = state.activeRoom === "group"
         ? "단톡방이 열렸어요! 아래에서 첫 안건을 입력해 보세요."
         : state.activeRoom === "duo"
         ? "뮤즈·닷츠 2인방이에요. 아래에서 첫 안건을 입력하면 두 사람이 번갈아 토론해요."
         : `${ROOM_META[state.activeRoom].title}와의 1:1 대화방이에요. 메시지를 보내 보세요!`;
       feed.appendChild(el("p", "empty", empty));
+      requestAnimationFrame(() => { state.renderingFeed = false; });
       return;
     }
 
@@ -1062,14 +1247,17 @@
         lastDay = day;
       }
 
-      block.appendChild(bubble("me", threadTopic(items), fmtTime(first.created_at), first.id));
+      // 내가 쓴 안건 말풍선은 1턴 답변과 같은 item id를 쓰므로 별도 키를 붙인다.
+      block.appendChild(
+        bubble("me", threadTopic(items), fmtTime(first.created_at), first.id, first.id ? `q:${first.id}` : "")
+      );
       ackIds.add(first.id);
 
       const meeting = (first.max_turns || 1) > 1;
       if (!meeting) {
         const it = items[0];
         if (it.reply) {
-          block.appendChild(bubble(personOf(it.source), it.reply, fmtTime(it.replied_at), it.id));
+          block.appendChild(bubble(personOf(it.source), it.reply, fmtTime(it.replied_at), it.id, it.id));
           ackIds.add(it.id);
         } else {
           block.appendChild(typingBubble(personOf(it.source), it, items));
@@ -1086,10 +1274,12 @@
           }
           if (it.status === "cancelled") {
             // 중단된 턴은 말풍선 대신 가운데 안내줄로 보여 준다.
-            block.appendChild(el("div", "room-cancel-notice", `⏹ 회의를 중단했습니다 · ${it.turn_index}/${totalLabel(it)}턴`));
+            const notice = el("div", "room-cancel-notice", `⏹ 회의를 중단했습니다 · ${it.turn_index}/${totalLabel(it)}턴`);
+            if (it.id) notice.dataset.itemId = String(it.id);
+            block.appendChild(notice);
             ackIds.add(it.id);
           } else if (it.reply) {
-            block.appendChild(bubble(who, it.reply, fmtTime(it.replied_at), it.id));
+            block.appendChild(bubble(who, it.reply, fmtTime(it.replied_at), it.id, it.id));
             ackIds.add(it.id);
           } else {
             block.appendChild(typingBubble(who, it, items));
@@ -1099,7 +1289,22 @@
       feed.appendChild(block);
     }
 
-    if (atBottom) feed.scrollTop = feed.scrollHeight;
+    // 방에 처음 들어온 렌더: 저장해 둔 마지막 읽은 위치로 (기록이 없으면 맨 아래).
+    // 폴링 갱신: 보던 자리를 그대로 유지하고, 맨 아래 근처였을 때만 새 메시지를 따라간다.
+    if (restoring) {
+      const saved = loadRoomPos(state.activeRoom);
+      applyRoomPos(feed, saved);
+      state.roomRestorePending = false;
+    } else if (keep && keep.atBottom) {
+      feed.scrollTop = feed.scrollHeight;
+    } else if (keep) {
+      applyRoomPos(feed, keep);
+    }
+
+    requestAnimationFrame(() => {
+      state.renderingFeed = false;
+      scheduleRoomPosSave();
+    });
     ackShown(ackIds);
   }
 
@@ -1212,6 +1417,13 @@
     [$("btn-logout-friends"), $("btn-logout-chats")].forEach((b) => {
       if (b) b.addEventListener("click", logout);
     });
+
+    // 대화방 스크롤 위치를 사용자가 움직일 때마다(잠깐 모아서) 저장한다.
+    const feedEl = $("room-feed");
+    if (feedEl) {
+      feedEl.addEventListener("scroll", () => scheduleRoomPosSave(), { passive: true });
+    }
+    window.addEventListener("pagehide", flushRoomPos);
 
     document.querySelectorAll(".nav-btn").forEach((b) => {
       b.addEventListener("click", () => switchNav(b.dataset.nav));
@@ -1524,7 +1736,11 @@
     }
 
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && state.token) refresh().catch(() => {});
+      if (document.visibilityState === "visible" && state.token) {
+        refresh().catch(() => {});
+      } else {
+        flushRoomPos();
+      }
     });
   }
 

@@ -364,7 +364,11 @@ textarea { font: inherit; }
 .room-screen {
   max-width: 520px;
   margin: 0 auto;
-  min-height: 100vh;
+  /* 화면 높이에 맞춰 고정하고, 메시지 영역(#room-feed)만 안쪽에서 스크롤한다.
+     (전에는 문서 전체가 스크롤돼 feed.scrollTop 복원이 먹지 않았다) */
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   background: var(--room-bg);
   display: flex;
   flex-direction: column;
@@ -517,18 +521,24 @@ textarea { font: inherit; }
   background: #fee500;
 }
 .room-banner {
+  flex: 0 0 auto;
+  /* 피드 안쪽 패딩(12px) 밖까지 화면 폭 전체로 둔다 */
+  margin: -12px -12px 0;
   background: #ffffff;
   border-bottom: 1px solid rgba(0, 0, 0, 0.06);
   padding: 4px 12px;
 }
 
 .room-feed {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 12px 12px 84px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 .empty {
   text-align: center;
@@ -536,7 +546,7 @@ textarea { font: inherit; }
   font-size: 13px;
   padding: 36px 12px;
 }
-.thread-block { display: flex; flex-direction: column; gap: 9px; }
+.thread-block { display: flex; flex-direction: column; gap: 9px; flex: 0 0 auto; }
 .thread-divider {
   align-self: center;
   background: rgba(0, 0, 0, 0.14);
